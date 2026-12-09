@@ -284,7 +284,7 @@ final class ReaderController: UIViewController {
         let base: CGFloat = traitCollection.horizontalSizeClass == .regular ? 44 : 22
         var m = base * model.settings.margin
         // Keep lines to a comfortable length (about 70 letters) on big screens.
-        let longest = CGFloat(model.settings.fontSize) * CGFloat(40 - 6 * model.settings.margin)
+        let longest = CGFloat(model.settings.fontSize) * CGFloat(36 - 6 * model.settings.margin)
         let cols = CGFloat(columns)
         let width = view.bounds.width
         if width > 0 { m = max(m, (width - cols * longest) / (2 * cols)) }
