@@ -49,10 +49,30 @@ for i in $(seq 1 900); do
       [ "$STAGE" = "done" ] && break
     fi
   fi
-  if ! xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q "$BID"; then
+  if [ $((i % 10)) -eq 0 ] && ! xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q "$BID"; then
     echo "::error::Folio stopped unexpectedly during the self-test (stage: $LAST)"
-    CRASH=$(ls -t ~/Library/Logs/DiagnosticReports/Folio* 2>/dev/null | head -1)
-    [ -n "$CRASH" ] && head -c 6000 "$CRASH" | sed 's/^/::notice::/'
+    sleep 15
+    CRASH=$(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -1)
+    if [ -n "$CRASH" ]; then
+      cp "$CRASH" "$SHOTS/crash.ips"
+      python3 - "$CRASH" <<'PY'
+import json, sys
+raw = open(sys.argv[1]).read()
+head, _, body = raw.partition("\n")
+try:
+    d = json.loads(body)
+except Exception:
+    print(raw[:4000]); sys.exit()
+print("::error::crash " + json.dumps(d.get("exception")) + " " + str(d.get("termination", ""))[:300])
+imgs = d.get("usedImages", [])
+for t in d.get("threads", []):
+    if t.get("triggered"):
+        for f in t.get("frames", [])[:30]:
+            img = imgs[f.get("imageIndex", 0)].get("name", "?") if imgs else "?"
+            print("::notice::frame %s %s +%s" % (img, f.get("symbol", "?"), f.get("symbolLocation", "")))
+PY
+    fi
+    xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate 'process == "Folio"' 2>/dev/null | grep -iE "fault|error|fatal|crash|exception" | tail -40 | sed 's/^/::notice::log /'
     break
   fi
   sleep 0.5
@@ -64,7 +84,7 @@ if [ -f "$DATA/Documents/selftest.json" ]; then
 import json, sys
 d = json.load(open(sys.argv[1]))
 for b in d.get("books", []):
-    print("::notice::" + json.dumps(b)[:900])
+    print("::notice::" + json.dumps(b)[:2500])
 for f in d.get("failures", []):
     print("::error::" + f[:900])
 print("::notice::search hits: %s, passed: %s, stage: %s" % (d.get("searchHits"), d.get("passed"), d.get("stage")))

@@ -83,7 +83,12 @@ enum SelfTest {
             } else if let p = library.publication(record.id) {
                 entry["chapters"] = p.spine.count
                 entry["contents"] = p.toc.count
-                entry["firstWords"] = String(Store.chapterText(record.id, p.spine.firstIndex { $0.words > 200 } ?? 0).prefix(160))
+                let main = p.spine.firstIndex { $0.words > 200 } ?? 0
+                entry["firstWords"] = String(Store.chapterText(record.id, main).prefix(160))
+                if let html = try? String(contentsOf: Store.contentDir(record.id).appendingPathComponent(p.spine[main].href), encoding: .utf8) {
+                    entry["firstHTML"] = String(html.prefix(700))
+                }
+                entry["spineSample"] = p.spine.prefix(4).map { "\($0.href) \($0.words)w" }
                 if record.totalWords < 2000 { fail("\(file.lastPathComponent): only \(record.totalWords) words found") }
                 if p.spine.count < 2 { fail("\(file.lastPathComponent): only \(p.spine.count) chapter") }
                 if record.title.isEmpty || record.title.lowercased().hasPrefix("unknown") { fail("\(file.lastPathComponent): no title") }
@@ -105,6 +110,8 @@ enum SelfTest {
 
         // Open each book, wait for exact page counts, turn pages.
         for (index, (id, name)) in ebookIDs.enumerated() {
+            report["opening"] = name
+            write()
             AppModel.shared.open(id)
             let opened = await waitFor(15) { ReaderModel.active?.bookID == id && ReaderModel.active?.controller != nil }
             guard opened, let model = ReaderModel.active else { fail("\(name): reader didn't open"); continue }
