@@ -40,8 +40,11 @@
   height: ${H}px !important; min-height: 0 !important; max-height: none !important;
   box-sizing: border-box !important;
   columns: auto !important;
-  column-count: ${cols} !important;
-  column-width: ${Math.floor(W / cols)}px !important; /* WebKit before iOS 27 makes no columns for "1 column, auto width" */
+  /* Fixed column width, count from the root's width. (WebKit before iOS 27 makes no columns at all for
+     "1 column, auto width".) Once laid out, the root is widened to hold every page (setPageCount), so the
+     document is really that wide and the scroll view pages through it natively. */
+  column-count: auto !important;
+  column-width: ${W / cols}px !important;
   column-gap: 0 !important;
   column-fill: auto !important;
   column-rule: none !important;
@@ -346,9 +349,21 @@ mark.folio-find { background: ${s.find} !important; color: inherit !important; b
     }
   }
 
+  // Make the root exactly as wide as all its pages.
+  function setPageCount(n) {
+    document.documentElement.style.setProperty('width', (n * Math.round(window.innerWidth || layoutW)) + 'px', 'important');
+  }
+  function measure() {
+    document.documentElement.style.removeProperty('width');
+    const n = screens();
+    setPageCount(n);
+    return n;
+  }
+
   let fixLevel = 0;
   function settle() {
     const root = document.documentElement;
+    root.style.removeProperty('width');
     fixCentring();
     if (overflowsPage()) {
       root.classList.add('folio-flat');
@@ -365,7 +380,7 @@ mark.folio-find { background: ${s.find} !important; color: inherit !important; b
         fixLevel = 2;
       }
     }
-    const n = screens();
+    const n = measure();
     watchGrowth(n);
     return { screens: n, width: window.innerWidth, height: window.innerHeight, fix: fixLevel, overflow: overflowsPage(), hyphens: hyphenCheck() };
   }
@@ -379,6 +394,7 @@ mark.folio-find { background: ${s.find} !important; color: inherit !important; b
       const now = screens();
       if (now > known) {
         known = now;
+        setPageCount(now);
         post({ type: 'reflow', screens: now });
       }
     };
