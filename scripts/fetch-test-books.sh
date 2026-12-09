@@ -7,9 +7,11 @@ mkdir -p "$OUT"
 cd "$OUT"
 
 get() { # url, file
-  for i in 1 2 3 4; do
+  [ -s "$2" ] && { echo "have $2"; return 0; }
+  sleep 3
+  for i in 1 2 3 4 5 6; do
     if curl -fsSL --retry 2 -A "Mozilla/5.0 (folio-ci)" -o "$2" "$1" && [ -s "$2" ]; then echo "got $2 ($(wc -c <"$2") bytes)"; return 0; fi
-    sleep $((i * 5))
+    sleep $((i * 10))
   done
   echo "::warning::Couldn't download $1"
   rm -f "$2"
@@ -21,7 +23,7 @@ get https://www.gutenberg.org/ebooks/1342.epub3.images a-pride-and-prejudice.epu
 get https://www.gutenberg.org/ebooks/1342.kf8.images b-pride-and-prejudice.azw3
 get https://www.gutenberg.org/ebooks/2701.epub.noimages c-moby-dick.epub
 get https://www.gutenberg.org/ebooks/84.kindle.images d-frankenstein.mobi
-get https://www.gutenberg.org/ebooks/84.epub3.images frankenstein-source.epub
+[ -f e-frankenstein-old.mobi ] || get https://www.gutenberg.org/ebooks/84.epub3.images frankenstein-source.epub
 
 # Old-style MOBI (the kind many older downloads are), made with Calibre if it's available.
 CONVERT=/Applications/calibre.app/Contents/MacOS/ebook-convert
@@ -38,6 +40,7 @@ if command -v say >/dev/null; then
   rm -f speech.aiff
 fi
 
+rm -f *.tmp
 # Files that must be refused politely: a broken file, and a locked (DRM) book.
 head -c 50000 /dev/urandom > z-expect-refuse-garbage.epub
 if [ -f a-pride-and-prejudice.epub ]; then

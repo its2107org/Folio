@@ -26,12 +26,14 @@ enum WidgetBridge {
                               minutesLeftInChapter: chapterLeft, isAudio: b.isAudio, cover: cover(b))
         }
         var snap = WidgetSnapshot()
-        snap.current = current.map(item)
+        if var c = current.map(item) {
+            // Round so tiny changes don't wake the widgets.
+            c.progress = (c.progress * 100).rounded() / 100
+            c.minutesLeft = c.minutesLeft.map { ($0 / 5).rounded() * 5 }
+            c.minutesLeftInChapter = c.minutesLeftInChapter.map { $0.rounded() }
+            snap.current = c
+        }
         snap.others = books.filter { $0.id != current?.id }.prefix(3).map(item)
-        // Round so tiny changes don't wake the widgets.
-        snap.current?.progress = ((snap.current?.progress ?? 0) * 100).rounded() / 100
-        snap.current?.minutesLeft = snap.current?.minutesLeft.map { ($0 / 5).rounded() * 5 }
-        snap.current?.minutesLeftInChapter = snap.current?.minutesLeftInChapter.map { $0.rounded() }
         guard snap != last else { return }
         last = snap
         guard let data = try? JSONEncoder().encode(snap) else { return }

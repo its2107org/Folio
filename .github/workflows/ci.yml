@@ -26,10 +26,21 @@ jobs:
         run: |
           brew install xcodegen
           xcodegen generate
+      - name: Reuse test books from earlier runs
+        uses: actions/cache/restore@v4
+        with:
+          path: testbooks
+          key: testbooks-v1-${{ github.run_id }}
+          restore-keys: testbooks-v1-
       - name: Get test books
         run: |
-          brew install --cask calibre >/dev/null 2>&1 || echo "::warning::Calibre didn't install; skipping old-style MOBI"
+          [ -f testbooks/e-frankenstein-old.mobi ] || brew install --cask calibre >/dev/null 2>&1 || echo "::warning::Calibre didn't install; skipping old-style MOBI"
           scripts/fetch-test-books.sh testbooks
+      - name: Keep test books for next time
+        uses: actions/cache/save@v4
+        with:
+          path: testbooks
+          key: testbooks-v1-${{ github.run_id }}
       - name: iPhone check
         run: scripts/simulator-check.sh iPhone
       - name: iPad check
