@@ -169,6 +169,11 @@ final class ChapterPane: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
 
     func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
+        if type == "reflow" {
+            let n = (body["screens"] as? Int) ?? Int((body["screens"] as? Double) ?? 0)
+            if isReady, n > screens { screens = n; owner?.paneGrew(self) }
+            return
+        }
         owner?.handle(type: type, body: body, from: self)
     }
 
@@ -714,6 +719,13 @@ final class ReaderController: UIViewController {
                 }
             }
         }
+    }
+
+    /// A chapter got longer after it was laid out: correct the page count.
+    func paneGrew(_ pane: ChapterPane) {
+        log("pane\(pane.chapter) grew to \(pane.screens)")
+        paginated(chapter: pane.chapter, screens: pane.screens, key: currentLayoutKey)
+        if pane === current { updateLabelsQuick() }
     }
 
     /// UI-test readout of the last drag and recent touches.

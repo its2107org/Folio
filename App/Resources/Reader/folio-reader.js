@@ -39,6 +39,7 @@
   -webkit-text-size-adjust: none !important;
   font-size: ${s.size}px !important;
   writing-mode: horizontal-tb !important;
+  overflow-anchor: none !important; /* never let the browser shift the page when text above changes size */
   -webkit-user-select: text;
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
@@ -49,6 +50,7 @@
   box-sizing: border-box !important;
   height: 100vh !important; max-height: none !important;
   width: 100vw !important; max-width: none !important; min-width: 0 !important;
+  overflow-anchor: none !important;
   column-count: ${cols} !important;
   column-gap: ${gap}px !important;
   column-fill: auto !important;
@@ -356,7 +358,26 @@ mark.folio-find { background: ${s.find} !important; color: inherit !important; b
     }
     const n = screens();
     root.style.setProperty('min-width', (n * window.innerWidth) + 'px', 'important');
+    watchGrowth(n);
     return { screens: n, width: window.innerWidth, height: window.innerHeight, fix: fixLevel, overflow: overflowsPage(), hyphens: hyphenCheck() };
+  }
+
+  // A chapter can grow after it's laid out (a late picture or font). Keep the page count and scroll area right.
+  let growthTimer = null;
+  function watchGrowth(n) {
+    if (growthTimer) clearInterval(growthTimer);
+    let known = n, ticks = 0;
+    const check = () => {
+      const now = screens();
+      if (now > known) {
+        known = now;
+        document.documentElement.style.setProperty('min-width', (now * window.innerWidth) + 'px', 'important');
+        post({ type: 'reflow', screens: now });
+      }
+    };
+    growthTimer = setInterval(() => { check(); if (++ticks > 30) clearInterval(growthTimer); }, 400);
+    for (const img of document.images) if (!img.complete) img.addEventListener('load', check, { once: true });
+    if (document.fonts) document.fonts.addEventListener('loadingdone', check);
   }
 
   // Whether long words in this chapter's paragraphs can actually be hyphenated.
