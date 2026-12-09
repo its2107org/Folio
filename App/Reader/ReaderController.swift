@@ -785,6 +785,7 @@ final class ReaderController: UIViewController {
     }
 
     private func restyleAll() {
+        log("restyle")
         for p in panes where p.isReady {
             Task { @MainActor in _ = await p.relayout() }
         }
@@ -792,6 +793,7 @@ final class ReaderController: UIViewController {
 
     private func relayoutAll() {
         guard opened, let pane = current, pane.isReady else { return }
+        log("relayout \(model.layoutKey == currentLayoutKey ? "same" : "new") key")
         model.columns = columns
         model.layoutChanged(key: currentLayoutKey)
         Task { @MainActor in

@@ -32,7 +32,8 @@ final class FolioSwipeTests: XCTestCase {
     }
 
     private func settle() {
-        // Wait until the page number stops changing.
+        // Let the page finish sliding (the number updates when it lands), then wait until it stops changing.
+        Thread.sleep(forTimeInterval: 0.7)
         var last = page()?.0
         for _ in 0..<12 {
             Thread.sleep(forTimeInterval: 0.35)
@@ -114,7 +115,7 @@ final class FolioSwipeTests: XCTestCase {
             settle()
             let now = page()?.0 ?? -1
             if now != p + step {
-                XCTFail("Swipe went from page \(p) to \(now) (chapter \(app.staticTexts["folio.chapter"].label))")
+                XCTFail("Swipe went from page \(p) to \(now) (chapter \(app.staticTexts["folio.chapter"].label)); \(debug)")
                 shot("swipe-fail")
                 break
             }
