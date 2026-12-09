@@ -105,6 +105,9 @@ enum SelfTest {
             let before = library.books.count
             _ = await library.importFiles([first])
             if library.books.count != before { fail("Adding a book twice made a duplicate") }
+            if !library.importProblems.isEmpty { fail("Adding a book twice showed: \(library.importProblems.map(\.message))") }
+            library.importProblems.removeAll()
+            if !library.isAvailable(library.books.first { $0.title == library.books.first?.title }?.id ?? "") { fail("Adding a book twice lost its files") }
         }
         await stage("library")
 

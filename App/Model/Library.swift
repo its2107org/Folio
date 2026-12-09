@@ -99,7 +99,7 @@ final class Library {
                 let record = try await Task.detached(priority: .userInitiated) {
                     try await Importer.importFile(at: url, existingIDs: ids)
                 }.value
-                if !allowSameTitle, let twin = books.first(where: { $0.id != record.id && Self.sameBook($0, record) }) {
+                if !allowSameTitle, !books.contains(where: { $0.id == record.id }), let twin = books.first(where: { $0.id != record.id && Self.sameBook($0, record) }) {
                     // The same book in another file (say, EPUB and Kindle copies): keep the one you have.
                     try? FileManager.default.removeItem(at: Store.bookDir(record.id))
                     importProblems.append(ImportProblem(fileName: url.lastPathComponent, message: "“\(twin.title)” is already in your library."))

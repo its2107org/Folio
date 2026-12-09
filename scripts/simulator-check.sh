@@ -51,8 +51,9 @@ for i in $(seq 1 900); do
   fi
   if [ $((i % 6)) -eq 0 ] && ! pgrep -f "Folio.app/Folio" >/dev/null && { sleep 3; ! pgrep -f "Folio.app/Folio" >/dev/null; }; then
     echo "::error::Folio stopped unexpectedly during the self-test (stage: $LAST)"
-    sleep 15
-    CRASH=$(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -1)
+    sleep 25
+    CRASH=$(find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -name '*.ips' -mmin -10 2>/dev/null | xargs ls -t 2>/dev/null | head -1)
+    echo "crash report: ${CRASH:-none found}"
     if [ -n "$CRASH" ]; then
       cp "$CRASH" "$SHOTS/crash.ips"
       python3 - "$CRASH" <<'PY'
@@ -72,7 +73,7 @@ for t in d.get("threads", []):
             print("::notice::frame %s %s +%s" % (img, f.get("symbol", "?"), f.get("symbolLocation", "")))
 PY
     fi
-    xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate 'process == "Folio"' 2>/dev/null | grep -iE "fault|error|fatal|crash|exception" | tail -40 | sed 's/^/::notice::log /'
+    xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate 'process == "Folio"' 2>/dev/null | tail -60 | sed 's/^/::notice::log /'
     break
   fi
   sleep 0.5
