@@ -32,7 +32,7 @@ struct ReaderScreen: View {
                     .transition(.opacity)
             }
             if model.offerCatchUp, !model.chromeVisible, model.backLocation == nil {
-                footerPill(theme) {
+                footerPill(theme, close: { model.offerCatchUp = false }) {
                         model.offerCatchUp = false
                         model.askContext = AskContext(term: "", mode: .recap)
                         model.showAsk = true
@@ -41,7 +41,7 @@ struct ReaderScreen: View {
                 }
             }
             if let back = model.backLocation, !model.chromeVisible {
-                footerPill(theme) {
+                footerPill(theme, close: { model.backLocation = nil }) {
                     model.controller?.goBack()
                 } label: {
                     Label("Back to where you were", systemImage: "arrow.uturn.backward")
@@ -244,18 +244,30 @@ struct FootnoteSheet: View {
 extension ReaderScreen {
     /// A small button that sits in the page-number row (never over the text), on a solid background
     /// so no page text shows through it. The row's page number and time are covered while it shows.
-    func footerPill(_ theme: ReaderTheme, action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
+    func footerPill(_ theme: ReaderTheme, close: (() -> Void)? = nil, action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
         VStack(spacing: 0) {
             Spacer()
             ZStack {
                 Rectangle().fill(theme.bg).frame(height: 30)
-                Button(action: action) {
-                    label()
-                        .font(.footnote.weight(.semibold))
-                        .padding(.horizontal, 14).padding(.vertical, 6)
-                        .background(Capsule().fill(theme.bg))
-                        .overlay(Capsule().strokeBorder(theme.fg.opacity(0.22), lineWidth: 1))
+                HStack(spacing: 0) {
+                    Button(action: action) {
+                        label()
+                            .font(.footnote.weight(.semibold))
+                            .padding(.leading, 14).padding(.trailing, close == nil ? 14 : 6).padding(.vertical, 6)
+                    }
+                    if let close {
+                        Button(action: close) {
+                            Image(systemName: "xmark")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(theme.fg.opacity(0.6))
+                                .padding(.leading, 6).padding(.trailing, 12).padding(.vertical, 8)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Close")
+                    }
                 }
+                .background(Capsule().fill(theme.bg))
+                .overlay(Capsule().strokeBorder(theme.fg.opacity(0.22), lineWidth: 1))
                 .tint(theme.fg)
                 .foregroundStyle(theme.fg)
             }

@@ -646,11 +646,6 @@ final class ReaderController: UIViewController {
         if rememberBack {
             model.flushState()
             model.backLocation = model.state.locator
-            backTimer?.cancel()
-            let t = DispatchWorkItem { [weak self] in self?.model.backLocation = nil }
-            backTimer = t
-            // Like Apple Books: the way back stays briefly, then gets out of the way.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: t)
         }
         if chapter == current.chapter, current.isReady {
             Task { @MainActor in
@@ -685,12 +680,10 @@ final class ReaderController: UIViewController {
         }
     }
 
-    private var backTimer: DispatchWorkItem?
 
     func goBack() {
         guard let back = model.backLocation else { return }
         model.backLocation = nil
-        backTimer?.cancel()
         open(locator: back)
     }
 
