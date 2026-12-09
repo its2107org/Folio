@@ -47,6 +47,8 @@ final class Paginator {
             }
             if cancelled { return }
             results[chapter] = screens
+            if pane.overflows { model.overflowChapters.insert(chapter) }
+            if pane.fixLevel > 0 { model.fixedChapters[chapter] = pane.fixLevel }
             controller.paginated(chapter: chapter, screens: screens, key: key)
             try? await Task.sleep(for: .milliseconds(15))
         }

@@ -31,6 +31,10 @@ final class ReaderModel {
     var exactPages: [Int: Int] = [:]      // chapter -> screens, for the current layout
     var layoutKey = ""
     var paginationDone = false
+    /// Chapters whose text still ran off the page after every fix (should always be empty).
+    var overflowChapters: Set<Int> = []
+    /// Chapters where the book's own styling had to be overridden.
+    var fixedChapters: [Int: Int] = [:]
     var backLocation: Locator?
     var hasSelection = false
 

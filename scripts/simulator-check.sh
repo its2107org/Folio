@@ -16,8 +16,8 @@ echo "Using simulator $UDID"
 
 if [ ! -d build/Build/Products/Debug-iphonesimulator/Folio.app ]; then
   xcodebuild -project Folio.xcodeproj -scheme Folio -configuration Debug -sdk iphonesimulator \
-    -destination "id=$UDID" -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
-  grep -q "BUILD SUCCEEDED" build.log || { echo "::error::Build failed"; grep -E "error:" build.log | sort -u | head -80 | sed 's/^/::error::/'; exit 1; }
+    -destination "id=$UDID" -derivedDataPath build CODE_SIGNING_ALLOWED=NO build-for-testing 2>&1 | tee build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)|TEST BUILD (SUCCEEDED|FAILED)" || true
+  grep -qE "(BUILD|TEST BUILD) SUCCEEDED" build.log || { echo "::error::Build failed"; grep -E "error:" build.log | sort -u | head -80 | sed 's/^/::error::/'; exit 1; }
 fi
 
 APP=build/Build/Products/Debug-iphonesimulator/Folio.app
@@ -81,7 +81,7 @@ done
 
 if [ -f "$DATA/Documents/selftest.json" ]; then
   cp "$DATA/Documents/selftest.json" "$SHOTS/selftest.json"
-  python3 - "$SHOTS/selftest.json" <<'PY'
+  python3 - "$SHOTS/selftest.json" <<'PY' || FAILED=1
 import json, sys
 d = json.load(open(sys.argv[1]))
 for b in d.get("books", []):
@@ -96,6 +96,16 @@ else
   exit 1
 fi
 
+# Real finger swipes and taps on the reading screen.
+echo "--- Swipe tests ---"
+set +e
+TEST_RUNNER_SHOTS_DIR="$PWD/$SHOTS" xcodebuild test-without-building -project Folio.xcodeproj -scheme Folio \
+  -destination "id=$UDID" -derivedDataPath build -resultBundlePath "build/ui-$KIND.xcresult" 2>&1 | tee "ui-$KIND.log" | grep -E "error:|XCTAssert|failed|passed|Test Case" | head -60
+UI=${PIPESTATUS[0]}
+set -e
+grep -E "error: -\[" "ui-$KIND.log" | sed 's/^/::error::/' | head -20
+[ "$UI" = 0 ] || { echo "::error::Swipe tests failed on $KIND"; FAILED=1; }
+
 # Library screenshots in dark mode too (the self-test has filled the library).
 xcrun simctl ui "$UDID" appearance dark
 xcrun simctl launch --terminate-running-process "$UDID" "$BID"
@@ -104,3 +114,4 @@ xcrun simctl io "$UDID" screenshot "$SHOTS/library-dark.png" >/dev/null
 xcrun simctl terminate "$UDID" "$BID" || true
 xcrun simctl shutdown "$UDID" || true
 ls -la "$SHOTS"
+[ -z "$FAILED" ] || exit 1

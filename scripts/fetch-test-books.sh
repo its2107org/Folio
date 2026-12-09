@@ -2,6 +2,7 @@
 # Downloads free public-domain books in every format Folio reads, plus a few files it should refuse.
 # Usage: scripts/fetch-test-books.sh <folder>
 set -uo pipefail
+SCRIPTS=$(cd "$(dirname "$0")" && pwd)
 OUT=${1:-testbooks}
 mkdir -p "$OUT"
 cd "$OUT"
@@ -25,6 +26,10 @@ get https://www.gutenberg.org/ebooks/2701.epub.noimages c-moby-dick.epub
 get https://www.gutenberg.org/ebooks/84.kindle.images d-frankenstein.mobi
 [ -f e-frankenstein-old.mobi ] || get https://www.gutenberg.org/ebooks/84.epub3.images frankenstein-source.epub
 
+# Carefully made modern EPUB and Kindle files (Standard Ebooks), like commercial books.
+get "https://standardebooks.org/ebooks/jane-austen/persuasion/downloads/jane-austen_persuasion.epub?source=download" h-persuasion-se.epub
+get "https://standardebooks.org/ebooks/jane-austen/persuasion/downloads/jane-austen_persuasion.azw3?source=download" i-persuasion-se.azw3
+
 # Old-style MOBI (the kind many older downloads are), made with Calibre if it's available.
 CONVERT=/Applications/calibre.app/Contents/MacOS/ebook-convert
 if [ -x "$CONVERT" ] && [ -f frankenstein-source.epub ]; then
@@ -41,6 +46,8 @@ if command -v say >/dev/null; then
 fi
 
 rm -f *.tmp
+# Books built the messy ways publishers build them.
+python3 "$SCRIPTS/make-tough-books.py" .
 # Files that must be refused politely: a broken file, and a locked (DRM) book.
 head -c 50000 /dev/urandom > z-expect-refuse-garbage.epub
 if [ -f c-moby-dick.epub ] && [ ! -f z-expect-refuse-locked.epub ]; then

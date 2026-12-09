@@ -1,0 +1,129 @@
+import XCTest
+
+/// Real finger gestures on the reading screen: swipes, partial drags and taps must move exactly one page.
+final class FolioSwipeTests: XCTestCase {
+    var app: XCUIApplication!
+    var shots: URL?
+
+    override func setUpWithError() throws {
+        continueAfterFailure = true
+        app = XCUIApplication()
+        app.launchArguments = ["-FolioUITest"]
+        app.launch()
+        if let dir = ProcessInfo.processInfo.environment["SHOTS_DIR"] {
+            shots = URL(fileURLWithPath: dir)
+            try? FileManager.default.createDirectory(at: shots!, withIntermediateDirectories: true)
+        }
+    }
+
+    private var pageLabel: XCUIElement { app.staticTexts["folio.page"] }
+
+    /// "12 of 340" -> (12, 340)
+    private func page() -> (Int, Int)? {
+        guard pageLabel.exists else { return nil }
+        let parts = pageLabel.label.components(separatedBy: " of ")
+        guard parts.count == 2, let a = Int(parts[0]), let b = Int(parts[1]) else { return nil }
+        return (a, b)
+    }
+
+    private func settle() {
+        // Wait until the page number stops changing.
+        var last = page()?.0
+        for _ in 0..<12 {
+            Thread.sleep(forTimeInterval: 0.35)
+            let now = page()?.0
+            if now == last { return }
+            last = now
+        }
+    }
+
+    private func shot(_ name: String) {
+        guard let shots else { return }
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: shots.appendingPathComponent("\(name).png"))
+    }
+
+    private func drag(from: CGFloat, to: CGFloat, duration: TimeInterval = 0.05) {
+        let a = app.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.5))
+        let b = app.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.5))
+        a.press(forDuration: duration, thenDragTo: b)
+    }
+
+    func testPagesTurnOneAtATime() throws {
+        XCTAssertTrue(pageLabel.waitForExistence(timeout: 30), "Reading screen didn't open")
+        // Wait for exact page counts.
+        var total = 0
+        for _ in 0..<90 {
+            let t = page()?.1 ?? 0
+            Thread.sleep(forTimeInterval: 1)
+            if t == (page()?.1 ?? -1), t > 0, t == total { break }
+            total = t
+        }
+        settle()
+        shot("swipe-0-start")
+        guard var (p, _) = page() else { return XCTFail("No page number") }
+        let step = app.windows.firstMatch.frame.width > app.windows.firstMatch.frame.height && app.windows.firstMatch.frame.width >= 900 ? 2 : 1
+
+        // Quick swipes forward.
+        for i in 1...6 {
+            app.swipeLeft()
+            settle()
+            let now = page()?.0 ?? -1
+            XCTAssertEqual(now, p + step, "Swipe \(i) forward went from page \(p) to \(now)")
+            p = now
+            if i == 3 { shot("swipe-1-after-3") }
+        }
+        // Quick swipes back.
+        for i in 1...3 {
+            app.swipeRight()
+            settle()
+            let now = page()?.0 ?? -1
+            XCTAssertEqual(now, p - step, "Swipe \(i) back went from page \(p) to \(now)")
+            p = now
+        }
+        // Slow drag most of the way: turns the page.
+        drag(from: 0.85, to: 0.2, duration: 0.3)
+        settle()
+        XCTAssertEqual(page()?.0, p + step, "A slow long drag should turn one page")
+        p = page()?.0 ?? p
+        // Small drag: page should spring back.
+        drag(from: 0.6, to: 0.5, duration: 0.4)
+        settle()
+        XCTAssertEqual(page()?.0, p, "A small drag shouldn't turn the page")
+        // Taps on the right and left edges.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        settle()
+        XCTAssertEqual(page()?.0, p + step, "Tap on the right should turn forward")
+        p = page()?.0 ?? p
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5)).tap()
+        settle()
+        XCTAssertEqual(page()?.0, p - step, "Tap on the left should turn back")
+        p = page()?.0 ?? p
+        shot("swipe-2-after-taps")
+
+        // Swipe right through to the end of this chapter and into the next: still one page each.
+        let chapter = app.staticTexts["folio.chapter"].label
+        var crossed = false
+        for _ in 0..<400 {
+            app.swipeLeft()
+            settle()
+            let now = page()?.0 ?? -1
+            if now != p + step {
+                XCTFail("Swipe went from page \(p) to \(now) (chapter \(app.staticTexts["folio.chapter"].label))")
+                shot("swipe-fail")
+                break
+            }
+            p = now
+            if app.staticTexts["folio.chapter"].label != chapter {
+                crossed = true
+                shot("swipe-3-next-chapter")
+                break
+            }
+        }
+        XCTAssertTrue(crossed, "Never reached the next chapter")
+        // And back across the chapter boundary.
+        app.swipeRight()
+        settle()
+        XCTAssertEqual(page()?.0, p - step, "Swiping back into the previous chapter should go back one page")
+        shot("swipe-4-back-across")
+    }
+}

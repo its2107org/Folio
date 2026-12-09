@@ -18,6 +18,23 @@ enum SelfTest {
         Task { await run() }
     }
 
+    /// For the swipe tests: opens the longest book at the start of its longest chapter.
+    static func prepareUITest() {
+        var s = ReaderSettings.saved
+        s.autoNight = false
+        s.pageTurn = .slide
+        ReaderSettings.saved = s
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            let library = Library.shared
+            guard let book = library.books.filter({ !$0.isAudio && library.isAvailable($0.id) }).max(by: { $0.totalWords < $1.totalWords }),
+                  let p = library.publication(book.id) else { return }
+            let chapter = p.spine.indices.max { p.spine[$0].words < p.spine[$1].words } ?? 0
+            library.updateState(book.id) { $0.locator = Locator(chapter: chapter, progression: 0, anchor: nil) }
+            AppModel.shared.open(book.id)
+        }
+    }
+
     private static func fail(_ message: String) {
         var f = report["failures"] as? [String] ?? []
         f.append(message)
@@ -128,6 +145,17 @@ enum SelfTest {
             info["pages"] = model.totalPages
             info["paginateMs"] = Int(Date().timeIntervalSince(start) * 1000)
             if model.totalPages < 20 { fail("\(name): only \(model.totalPages) pages") }
+            if !model.overflowChapters.isEmpty { fail("\(name): text runs off the page in chapters \(model.overflowChapters.sorted())") }
+            info["restyledChapters"] = model.fixedChapters.map { "\($0.key):\($0.value)" }.sorted()
+            // Every chapter of the first book, for checking by eye.
+            if index == 0 {
+                for (k, c) in model.readingOrder.prefix(14).enumerated() {
+                    model.controller?.goTo(chapter: c, target: .start)
+                    try? await Task.sleep(for: .milliseconds(900))
+                    if model.controller?.currentPaneOverflows == true { fail("\(name): chapter \(c) runs off the page") }
+                    await stage("tour-\(k)", hold: 1.2)
+                }
+            }
 
             // Turn forward into the text, checking the page number moves.
             model.controller?.goTo(chapter: model.readingOrder[min(model.readingOrder.count - 1, model.readingOrder.count / 3)], target: .start)

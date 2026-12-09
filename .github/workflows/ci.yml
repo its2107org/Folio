@@ -44,6 +44,7 @@ jobs:
       - name: iPhone check
         run: scripts/simulator-check.sh iPhone
       - name: iPad check
+        if: always()
         run: scripts/simulator-check.sh iPad
       - name: Publish screenshots to the screenshots branch
         if: always()

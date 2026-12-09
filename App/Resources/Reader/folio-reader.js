@@ -30,7 +30,7 @@
 @font-face { font-family: 'Newsreader'; src: url('folio-app://fonts/Newsreader-Italic.ttf'); font-style: italic; font-weight: 200 800; }
 @font-face { font-family: 'Atkinson Hyperlegible Next'; src: url('folio-app://fonts/AtkinsonHyperlegibleNext.ttf'); font-style: normal; font-weight: 200 800; }
 @font-face { font-family: 'Atkinson Hyperlegible Next'; src: url('folio-app://fonts/AtkinsonHyperlegibleNext-Italic.ttf'); font-style: italic; font-weight: 200 800; }
-html {
+:root:root:root {
   margin: 0 !important; padding: 0 !important;
   height: 100vh !important; max-height: none !important;
   width: 100vw !important; max-width: none !important;
@@ -42,7 +42,7 @@ html {
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
 }
-body {
+:root:root:root > body {
   margin: 0 !important;
   padding: ${top}px ${m}px ${bottom}px ${m}px !important;
   box-sizing: border-box !important;
@@ -57,6 +57,9 @@ body {
   font-size: 1rem !important;
   overflow: visible !important;
   position: static !important;
+  display: block !important; float: none !important; transform: none !important;
+  min-height: 0 !important; columns: auto !important; column-count: ${cols} !important; column-width: auto !important;
+  -webkit-column-break-inside: auto; zoom: 1 !important;
   font-kerning: normal;
   font-variant-ligatures: common-ligatures;
   font-optical-sizing: auto;
@@ -69,7 +72,15 @@ body, p, div, li, blockquote, dd, dt, td, th, span, a, em, i, b, strong, cite, s
 code, pre, kbd, samp, tt, code *, pre * { font-family: ui-monospace, Menlo, monospace !important; }
 p, li, blockquote, dd, dt, div, td { ${line} }
 html body p { text-align: ${align}; }
-p, li, blockquote, dd { hyphens: ${hy}; -webkit-hyphens: ${hy}; text-wrap: pretty; widows: 2; orphans: 2; overflow-wrap: break-word; }
+:root:root body :is(p, li, blockquote, dd, dt, div, td, span) { hyphens: ${hy} !important; -webkit-hyphens: ${hy} !important; word-spacing: normal !important; letter-spacing: normal; }
+p, li, blockquote, dd { text-wrap: pretty; widows: 2; orphans: 2; overflow-wrap: break-word; }
+:root:root body :is(div, section, article, main, aside, header, footer, nav, figure) { max-height: none !important; }
+:root:root body :is(section, article, main, div)[style*="vh"], :root:root body :is(section, article, main, div) { min-height: 0 !important; }
+html.folio-flat body :is(div, section, article, main, aside, header, footer, nav, figure, table, tbody, thead, tr, td, th, center, blockquote, ul, ol, dl) {
+  display: block !important; position: static !important; float: none !important; height: auto !important;
+  min-height: 0 !important; max-height: none !important; overflow: visible !important; transform: none !important;
+  column-count: auto !important; columns: auto !important; width: auto !important; max-width: 100% !important;
+}
 h1, h2, h3, h4, h5, h6 { text-wrap: balance; break-after: avoid; line-height: 1.25 !important; hyphens: manual; -webkit-hyphens: manual; }
 a, a * { color: ${s.link} !important; text-decoration: none !important; }
 img, svg, video, canvas {
@@ -279,15 +290,88 @@ mark.folio-find { background: ${s.find} !important; color: inherit !important; b
     return marks;
   }
 
+  // Text that runs below the page instead of onto the next one.
+  function overflowsPage() {
+    const s = settings || { bottom: 40 };
+    const limit = window.innerHeight - s.bottom + 3;
+    if (document.body.scrollHeight > window.innerHeight + 3) return true;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let n, count = 0;
+    while ((n = walker.nextNode())) {
+      if (!n.nodeValue.trim()) continue;
+      if (++count % 7 !== 0 && count > 40) continue; // sample long chapters
+      const r = document.createRange(); r.selectNodeContents(n);
+      for (const rect of r.getClientRects()) if (rect.height > 0 && rect.bottom > limit) return true;
+    }
+    return false;
+  }
+
+  // Centred lines shouldn't be pushed sideways by indents or one-sided margins.
+  function fixCentring() {
+    for (const el of document.body.querySelectorAll('p, div, h1, h2, h3, h4, h5, h6, blockquote, section, header')) {
+      const cs = getComputedStyle(el);
+      if (cs.textAlign !== 'center' && cs.textAlign !== '-webkit-center') continue;
+      if (parseFloat(cs.textIndent) !== 0) el.style.setProperty('text-indent', '0', 'important');
+      const ml = parseFloat(cs.marginLeft) || 0, mr = parseFloat(cs.marginRight) || 0;
+      if (Math.abs(ml - mr) > 2) {
+        const m = Math.min(ml, mr) + 'px';
+        el.style.setProperty('margin-left', m, 'important');
+        el.style.setProperty('margin-right', m, 'important');
+      }
+      const pl = parseFloat(cs.paddingLeft) || 0, pr = parseFloat(cs.paddingRight) || 0;
+      if (Math.abs(pl - pr) > 2) {
+        const p = Math.min(pl, pr) + 'px';
+        el.style.setProperty('padding-left', p, 'important');
+        el.style.setProperty('padding-right', p, 'important');
+      }
+    }
+  }
+
+  let fixLevel = 0;
+  function settle() {
+    const root = document.documentElement;
+    root.style.removeProperty('min-width');
+    fixCentring();
+    if (overflowsPage()) {
+      root.classList.add('folio-flat');
+      fixLevel = Math.max(fixLevel, 1);
+      if (overflowsPage()) {
+        // Last resort: drop the book's own styling so the text always pages properly.
+        for (const sheet of Array.from(document.styleSheets)) {
+          if (sheet.ownerNode && sheet.ownerNode.id !== 'folio-style') sheet.disabled = true;
+        }
+        for (const el of document.body.querySelectorAll('[style]')) {
+          if (!el.closest('svg')) el.removeAttribute('style');
+        }
+        fixCentring();
+        fixLevel = 2;
+      }
+    }
+    const n = screens();
+    root.style.setProperty('min-width', (n * window.innerWidth) + 'px', 'important');
+    return { screens: n, width: window.innerWidth, height: window.innerHeight, fix: fixLevel, overflow: overflowsPage() };
+  }
+
+  function whenSized(cb) {
+    let tries = 0;
+    const check = () => {
+      if ((window.innerHeight > 200 && window.innerWidth > 200) || tries++ > 60) cb(); else setTimeout(check, 16);
+    };
+    check();
+  }
+
   window.folio = {
     setup(s) {
-      layoutW = window.innerWidth;
-      applyStyle(s);
-      return new Promise(res => ready(() => res({ screens: screens(), width: window.innerWidth })));
+      return new Promise(res => whenSized(() => {
+        layoutW = window.innerWidth;
+        applyStyle(s);
+        ready(() => res(settle()));
+      }));
     },
     relayout(s) {
       applyStyle(s);
-      return new Promise(res => ready(() => res({ screens: screens() })));
+      if (fixLevel >= 1) document.documentElement.classList.add('folio-flat');
+      return new Promise(res => ready(() => res(settle())));
     },
     screens,
     currentAnchor,

@@ -59,6 +59,11 @@ final class ChapterPane: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
     }
 
     var pageWidth: CGFloat { max(1, view.bounds.width) }
+    /// How much the book's own styling had to be overridden to page properly (0 none, 2 most), and whether text still runs off the page.
+    var fixLevel = 0
+    var overflows = false
+    /// The furthest the page can scroll, from Folio's own count (the web view's idea can lag behind).
+    var maxOffset: CGFloat { CGFloat(max(0, screens - 1)) * pageWidth }
     var currentScreen: Int { Int((view.scrollView.contentOffset.x / pageWidth).rounded()) }
 
     func load(bookID: String, chapter: Int, href: String) {
@@ -118,6 +123,8 @@ final class ChapterPane: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
         let result = await js("return await window.folio.setup(s);", ["s": payload]) as? [String: Any]
         if let token, token != loadToken { return }
         screens = max(1, (result?["screens"] as? Int) ?? Int((result?["screens"] as? Double) ?? 1))
+        fixLevel = (result?["fix"] as? Int) ?? 0
+        overflows = (result?["overflow"] as? Bool) ?? false
         let wasReady = isReady
         isReady = true
         if !wasReady {
@@ -131,6 +138,8 @@ final class ChapterPane: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
         guard let owner else { return screens }
         let result = await js("return await window.folio.relayout(s);", ["s": owner.stylePayload()]) as? [String: Any]
         screens = max(1, (result?["screens"] as? Int) ?? screens)
+        fixLevel = (result?["fix"] as? Int) ?? fixLevel
+        overflows = (result?["overflow"] as? Bool) ?? false
         return screens
     }
 
@@ -224,6 +233,9 @@ final class ReaderController: UIViewController {
             l.isUserInteractionEnabled = false
             view.addSubview(l)
         }
+        headerLabel.accessibilityIdentifier = "folio.chapter"
+        footerLeft.accessibilityIdentifier = "folio.page"
+        footerRight.accessibilityIdentifier = "folio.left"
         headerLabel.textAlignment = .center
         headerLabel.lineBreakMode = .byTruncatingTail
         footerRight.textAlignment = .right
@@ -597,7 +609,7 @@ final class ReaderController: UIViewController {
     func paneDidScroll(_ pane: ChapterPane) {
         guard pane === current, !transitioning else { return }
         let sv = pane.view.scrollView
-        let maxX = max(0, sv.contentSize.width - sv.bounds.width)
+        let maxX = pane.maxOffset
         let b = container.bounds
         let over = sv.contentOffset.x - maxX
         let under = sv.contentOffset.x
@@ -613,7 +625,7 @@ final class ReaderController: UIViewController {
     func paneWillEndDragging(_ pane: ChapterPane, velocity: CGFloat) {
         guard pane === current, !transitioning else { return }
         let sv = pane.view.scrollView
-        let maxX = max(0, sv.contentSize.width - sv.bounds.width)
+        let maxX = pane.maxOffset
         if sv.contentOffset.x > maxX + 24 || (sv.contentOffset.x >= maxX - 1 && velocity > 0.35 && pane.currentScreen >= pane.screens - 1) {
             moveChapter(1)
         } else if sv.contentOffset.x < -24 || (sv.contentOffset.x <= 1 && velocity < -0.35 && pane.currentScreen == 0) {
@@ -859,6 +871,7 @@ final class ReaderController: UIViewController {
 
     // MARK: - Used by the paginator and the assistant
 
+    var currentPaneOverflows: Bool { current.overflows }
     var allPanes: [ChapterPane] { panes }
     var currentPane: ChapterPane { current }
 

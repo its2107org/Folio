@@ -124,39 +124,3 @@ struct LicencesView: View {
         return s
     }
 }
-
-struct WelcomeView: View {
-    let done: () -> Void
-
-    var body: some View {
-        VStack(spacing: 30) {
-            Spacer()
-            VStack(spacing: 8) {
-                Image(systemName: "book.pages").font(.system(size: 52, weight: .light)).foregroundStyle(.tint)
-                Text("Folio").font(.custom("EBGaramond-Regular", size: 44))
-            }
-            VStack(alignment: .leading, spacing: 22) {
-                item("books.vertical", "Any book", "EPUB, Kindle files and audiobooks.")
-                item("moon", "Easy on the eyes", "Warm, dim and night themes, and fonts made for reading.")
-                item("sparkles", "Catch up without spoilers", "Ask what's happened so far, or who someone is.")
-                item("ipad.and.iphone", "On iPhone and iPad", "Pick up exactly where you left off.")
-            }
-            .padding(.horizontal, 32)
-            Spacer()
-            Button(action: done) { Text("Start reading").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6) }
-                .buttonStyle(.glassProminent)
-                .padding(.horizontal, 32)
-                .padding(.bottom, 24)
-        }
-    }
-
-    private func item(_ symbol: String, _ title: String, _ detail: String) -> some View {
-        HStack(alignment: .top, spacing: 16) {
-            Image(systemName: symbol).font(.title2).foregroundStyle(.tint).frame(width: 34)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.headline)
-                Text(detail).font(.subheadline).foregroundStyle(.secondary)
-            }
-        }
-    }
-}

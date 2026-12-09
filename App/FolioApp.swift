@@ -63,6 +63,7 @@ final class AppModel {
         guard !launched else { return }
         launched = true
         if ProcessInfo.processInfo.arguments.contains("-FolioSelfTest") { SelfTest.prepare() }
+        if ProcessInfo.processInfo.arguments.contains("-FolioUITest") { SelfTest.prepareUITest() }
         SyncEngine.shared.start()
         Spotlight.index(Library.shared.books)
         WidgetBridge.publish(library: Library.shared)
@@ -141,15 +142,10 @@ final class AppModel {
 
 struct RootView: View {
     @Environment(AppModel.self) private var app
-    @AppStorage("welcomed") private var welcomed = false
 
     var body: some View {
         @Bindable var app = app
         LibraryView()
-            .sheet(isPresented: Binding(get: { !welcomed && !SelfTest.isRunning }, set: { if !$0 { welcomed = true } })) {
-                WelcomeView { welcomed = true }
-                    .interactiveDismissDisabled()
-            }
             .alert("Folio", isPresented: Binding(get: { app.notice != nil }, set: { if !$0 { app.notice = nil } })) {
                 Button("OK") { app.notice = nil }
             } message: {

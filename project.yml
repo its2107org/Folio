@@ -159,11 +159,28 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(FOLIO_BUNDLE_ID).Widget
         APPLICATION_EXTENSION_API_ONLY: YES
 
+  FolioUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: Folio
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(FOLIO_BUNDLE_ID).UITests
+        TEST_TARGET_NAME: Folio
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGNING_ALLOWED: NO
+
 schemes:
   Folio:
     build:
       targets:
         Folio: all
+    test:
+      targets:
+        - FolioUITests
     run:
       config: Debug
     archive:
