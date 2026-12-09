@@ -283,6 +283,14 @@ enum SelfTest {
         await stage("reader-sepia", hold: 2)
         model.settings.themeID = "night"
         await stage("reader-night", hold: 2)
+        if let c = model.controller, let next = model.readingOrder.first(where: { $0 > c.currentPane.chapter }) {
+            c.goTo(chapter: next, target: .start, rememberBack: true)
+            _ = await waitFor(8) { model.controller?.currentPane.chapter == next && model.controller?.currentPane.isReady == true }
+            await stage("reader-back", hold: 2)
+            model.controller?.goBack()
+            _ = await waitFor(8) { model.backLocation == nil }
+            try? await Task.sleep(for: .seconds(1))
+        }
         model.settings.themeID = "paper"
         model.chromeVisible = true
         await stage("reader-controls", hold: 2)
