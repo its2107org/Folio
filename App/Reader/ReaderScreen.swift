@@ -32,40 +32,21 @@ struct ReaderScreen: View {
                     .transition(.opacity)
             }
             if model.offerCatchUp, !model.chromeVisible, model.backLocation == nil {
-                VStack {
-                    Spacer()
-                    Button {
+                footerPill(theme) {
                         model.offerCatchUp = false
                         model.askContext = AskContext(term: "", mode: .recap)
                         model.showAsk = true
                     } label: {
-                        Label("Catch up on the story so far", systemImage: "sparkles")
-                            .font(.footnote.weight(.semibold))
-                            .padding(.horizontal, 16).padding(.vertical, 10)
-                            .glassEffect(.regular.interactive(), in: .capsule)
-                    }
-                    .tint(theme.fg)
-                    .foregroundStyle(theme.fg)
-                    .padding(.bottom, 54)
+                    Label("Catch up on the story so far", systemImage: "sparkles")
                 }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if let back = model.backLocation, !model.chromeVisible {
-                VStack {
-                    Spacer()
-                    Button {
-                        model.controller?.goBack()
-                    } label: {
-                        Label("Back to where you were", systemImage: "arrow.uturn.backward")
-                            .font(.footnote.weight(.semibold))
-                            .padding(.horizontal, 14).padding(.vertical, 9)
-                            .glassEffect(.regular.interactive(), in: .capsule)
-                    }
-                    .tint(theme.fg)
-                    .padding(.bottom, 54)
-                    .id(back.chapter)
+                footerPill(theme) {
+                    model.controller?.goBack()
+                } label: {
+                    Label("Back to where you were", systemImage: "arrow.uturn.backward")
                 }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .id(back.chapter)
             }
         }
         .animation(.easeOut(duration: 0.2), value: model.chromeVisible)
@@ -256,5 +237,30 @@ struct FootnoteSheet: View {
                 }
             }
         }
+    }
+}
+
+
+extension ReaderScreen {
+    /// A small button that sits in the page-number row (never over the text), on a solid background
+    /// so no page text shows through it. The row's page number and time are covered while it shows.
+    func footerPill(_ theme: ReaderTheme, action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
+        VStack(spacing: 0) {
+            Spacer()
+            ZStack {
+                Rectangle().fill(theme.bg).frame(height: 30)
+                Button(action: action) {
+                    label()
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 14).padding(.vertical, 6)
+                        .background(Capsule().fill(theme.bg))
+                        .overlay(Capsule().strokeBorder(theme.fg.opacity(0.22), lineWidth: 1))
+                }
+                .tint(theme.fg)
+                .foregroundStyle(theme.fg)
+            }
+            .padding(.bottom, -3)
+        }
+        .transition(.opacity)
     }
 }
