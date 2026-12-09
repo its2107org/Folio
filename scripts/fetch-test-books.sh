@@ -55,6 +55,7 @@ fi
 rm -f *.tmp
 # Books built the messy ways publishers build them.
 python3 "$SCRIPTS/make-tough-books.py" .
+python3 "$SCRIPTS/make-epublibre-book.py" .
 # Files that must be refused politely: a broken file, and a locked (DRM) book.
 head -c 50000 /dev/urandom > z-expect-refuse-garbage.epub
 if [ -f c-moby-dick.epub ] && [ ! -f z-expect-refuse-locked.epub ]; then

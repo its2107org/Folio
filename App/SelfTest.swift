@@ -157,7 +157,25 @@ enum SelfTest {
             info["paginateMs"] = Int(Date().timeIntervalSince(start) * 1000)
             if model.totalPages < 20 { fail("\(name): only \(model.totalPages) pages") }
             if !model.overflowChapters.isEmpty { fail("\(name): text runs off the page in chapters \(model.overflowChapters.sorted())") }
+            // A chapter that wasn't split into pages shows up as far too many words on one page.
+            let crammed = model.readingOrder.filter { c in
+                let words = model.publication.spine[safe: c]?.words ?? 0
+                let n = model.exactPages[c] ?? 1
+                return words > 120 && Double(words) / Double(n * max(1, model.columns)) > 900
+            }
+            if !crammed.isEmpty { fail("\(name): chapters \(crammed) weren't split into pages (too many words per page)") }
             info["restyledChapters"] = model.fixedChapters.map { "\($0.key):\($0.value)" }.sorted()
+            // Every page of every chapter, measured: no text below the text area, above it, or across two pages.
+            await everyPageCheck(model, name: name, info: &info, label: "pageCheck")
+            if index == 0 {
+                // And again at large text, in Night, the way many people read in bed.
+                let size = model.settings.fontSize
+                model.settings.fontSize = 24
+                _ = await waitFor(60) { model.paginationDone }
+                await everyPageCheck(model, name: name + " at 24 pt", info: &info, label: "pageCheck24")
+                model.settings.fontSize = size
+                _ = await waitFor(60) { model.paginationDone }
+            }
             // Every chapter of the first book, for checking by eye.
             if index == 0 {
                 for (k, c) in model.readingOrder.prefix(14).enumerated() {
@@ -217,6 +235,27 @@ enum SelfTest {
         let failures = report["failures"] as? [String] ?? []
         report["passed"] = failures.isEmpty
         await stage("done", hold: 0)
+    }
+
+    private static func everyPageCheck(_ model: ReaderModel, name: String, info: inout [String: Any], label: String) async {
+        var bad = 0, lines = 0, pages = 0
+        var samples: [String] = []
+        for c in model.readingOrder {
+            model.controller?.goTo(chapter: c, target: .start)
+            _ = await waitFor(8) { model.controller?.currentPane.chapter == c && model.controller?.currentPane.isReady == true }
+            try? await Task.sleep(for: .milliseconds(250))
+            guard let pane = model.controller?.currentPane,
+                  let r = await pane.js("return window.folio.layoutProblems();") as? [String: Any] else { continue }
+            let b = (r["bad"] as? Int) ?? 0
+            bad += b
+            lines += (r["lines"] as? Int) ?? 0
+            pages += (r["screens"] as? Int) ?? 0
+            if b > 0, samples.count < 6 {
+                samples.append("chapter \(c) (\(model.publication.chapterTitle(for: c) ?? "")): \(b) bad lines, e.g. \((r["samples"] as? [String])?.first ?? "")")
+            }
+        }
+        info[label] = "\(pages) pages, \(lines) lines checked, \(bad) bad"
+        if bad > 0 { fail("\(name): \(bad) lines of text sit outside their page. " + samples.joined(separator: " | ")) }
     }
 
     private static func textSizeCheck(_ model: ReaderModel, name: String, info: inout [String: Any]) async {

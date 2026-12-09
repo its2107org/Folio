@@ -308,7 +308,7 @@ final class ReaderController: UIViewController {
         dimView.frame = view.bounds
         let safe = view.safeAreaInsets
         let side = horizontalMargin
-        headerLabel.frame = CGRect(x: side, y: max(safe.top, 14) + 4, width: view.bounds.width - side * 2, height: 16)
+        headerLabel.frame = CGRect(x: side, y: max(safe.top - 8, 14), width: view.bounds.width - side * 2, height: 16)
         let footerY = view.bounds.height - max(safe.bottom, 12) - 20
         footerLeft.frame = CGRect(x: side, y: footerY, width: view.bounds.width / 2 - side, height: 16)
         footerRight.frame = CGRect(x: view.bounds.width / 2, y: footerY, width: view.bounds.width / 2 - side, height: 16)
@@ -379,7 +379,7 @@ final class ReaderController: UIViewController {
         let font = ReaderFont.named(s.fontID)
         return [
             "margin": Double(horizontalMargin),
-            "top": Double(max(safe.top, 14) + 36),
+            "top": Double(max(safe.top - 8, 14) + 26),
             "bottom": Double(max(safe.bottom, 12) + 40),
             "columns": columns,
             "size": s.fontSize,

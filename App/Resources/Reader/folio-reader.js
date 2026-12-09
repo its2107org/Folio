@@ -84,6 +84,9 @@ html.folio-flat body :is(div, section, article, main, aside, header, footer, nav
   min-height: 0 !important; max-height: none !important; overflow: visible !important; transform: none !important;
   column-count: auto !important; columns: auto !important; width: auto !important; max-width: 100% !important;
 }
+/* No big empty band at the top of a chapter: the book's own top spacing is kept small. */
+:root:root body > :first-child, :root:root body > :first-child > :first-child, :root:root body > :first-child > :first-child > :first-child { margin-top: 0 !important; padding-top: 0 !important; }
+:root:root body :is(h1, h2, h3) { margin-top: min(1.2em, 28px) !important; padding-top: 0 !important; }
 h1, h2, h3, h4, h5, h6 { text-wrap: balance; break-after: avoid; line-height: 1.25 !important; hyphens: manual; -webkit-hyphens: manual; }
 a, a * { color: ${s.link} !important; text-decoration: none !important; }
 img, svg, video, canvas {
@@ -415,6 +418,32 @@ mark.folio-find { background: ${s.find} !important; color: inherit !important; b
       return new Promise(res => ready(() => res(settle())));
     },
     screens,
+    // Every line of text in the chapter, checked against its page: nothing below the text area (where the
+    // page number sits), above the top, or straddling two pages. Used by the self-test on every page.
+    layoutProblems() {
+      const st = settings || { top: 40, bottom: 40 };
+      const w = window.innerWidth, h = window.innerHeight;
+      const bottomLimit = h - st.bottom + 3, topLimit = Math.max(0, st.top - 40);
+      const sx = window.scrollX;
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      let n, bad = 0, lines = 0; const samples = [];
+      while ((n = walker.nextNode())) {
+        if (!n.nodeValue.trim()) continue;
+        const r = document.createRange(); r.selectNodeContents(n);
+        for (const rect of r.getClientRects()) {
+          if (rect.height <= 0 || rect.width <= 0) continue;
+          lines++;
+          const left = rect.left + sx, right = rect.right + sx;
+          const page = Math.floor((left + 1) / w);
+          const straddles = right > (page + 1) * w + 2;
+          if (rect.bottom > bottomLimit || rect.top < topLimit || straddles) {
+            bad++;
+            if (samples.length < 3) samples.push(`page ${page + 1}: "${n.nodeValue.trim().slice(0, 40)}" top ${Math.round(rect.top)} bottom ${Math.round(rect.bottom)} limit ${Math.round(bottomLimit)}${straddles ? ' straddles' : ''}`);
+          }
+        }
+      }
+      return { bad, lines, screens: screens(), samples };
+    },
     currentAnchor,
     anchorAtScreen(k) {
       return currentAnchor();
