@@ -378,6 +378,20 @@ final class AskSession {
 
     private func show(_ s: String) { text = s }
 
+    /// Strips headings the model adds by itself, so our own headings are the only ones.
+    static func plain(_ s: String, keepList: Bool = false) -> String {
+        s.split(separator: "\n", omittingEmptySubsequences: false)
+            .map(String.init)
+            .filter { line in
+                let t = line.trimmingCharacters(in: .whitespaces)
+                if t.hasPrefix("#") { return false }
+                if t.hasPrefix("**"), t.hasSuffix("**"), t.count < 40 { return false }
+                return true
+            }
+            .joined(separator: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private func ensureNotes(_ point: ReadingPoint, _ engine: AssistantEngine) async throws {
         let needed = point.earlierChapters
         try await AssistantNotes.shared.ensure(bookID: point.bookID, title: point.title, author: point.author,
@@ -445,18 +459,45 @@ final class AskSession {
                 earlier = try await AssistantNotes.combine(condensed, book: point.bookLine, instructions: system)
                 if earlier.count > 2500 { earlier = String(earlier.suffix(2500)) }
             }
-            let prompt = """
+            // Three small, separate asks: the built-in model does each far better than one big one,
+            // and the headings are ours, so they're never doubled or missing.
+            let piece = point.isCollection ? "this story" : "this chapter"
+            let background = (earlier.isEmpty ? "" : "Earlier chapters, in brief:\n\(earlier)\n\n") + "What has happened so far in \(piece), in order:\n\(String(soFar.suffix(2500)))"
+            var out = "**The story so far**\n\n"
+            var shown = out
+            let story = try await LocalModel.stream(instructions: system, prompt: """
             Reading: \(point.workLine)
-            \(earlier.isEmpty ? "" : "\nEarlier chapters, in brief:\n\(earlier)\n")
-            What has happened so far in \(point.isCollection ? "this story" : "this chapter"), in order:
-            \(String(soFar.suffix(2500)))
+
+            \(background)
+
+            In one paragraph of 80 to 130 words, retell what has happened so far, in order. Plain prose only: no heading, no list.
+            """) { [weak self, shown] in self?.show(shown + $0) }
+            out += Self.plain(story) + "\n\n**Where you left off**\n\n"
+            show(out)
+            shown = out
+            let left = try await LocalModel.stream(instructions: system, prompt: """
+            Reading: \(point.workLine)
 
             The last lines the reader read:
-            \(String(current.suffix(1200)))
+            \(String(current.suffix(1500)))
 
-            Write a catch-up: "**The story so far**" in one short paragraph, then "**Where you left off**" in two sentences about the last lines, then "**People to remember**" as a short bullet list (name: who they are). Only use what is written above.
-            """
-            _ = try await LocalModel.stream(instructions: system, prompt: prompt) { [weak self] in self?.show($0) }
+            In two sentences of your own words, say what is happening at this point. Don't quote the text. No heading.
+            """) { [weak self, shown] in self?.show(shown + $0) }
+            out += Self.plain(left) + "\n\n**People to remember**\n\n"
+            show(out)
+            shown = out
+            let people = try await LocalModel.stream(instructions: system, prompt: """
+            Reading: \(point.workLine)
+
+            \(background)
+
+            The last lines the reader read:
+            \(String(current.suffix(800)))
+
+            List the 3 to 6 most important people so far, one per line, as "- Name: who they are, in a few words". Only people named above. No heading.
+            """) { [weak self, shown] in self?.show(shown + $0) }
+            out += Self.plain(people, keepList: true)
+            show(out)
         }
     }
 
@@ -495,7 +536,7 @@ final class AskSession {
             Passages that mention it:
             \(passages.isEmpty ? "(none)" : passages)
 
-            Answer in one bold sentence, then 3 to 5 short bullet points of key facts from the passages.
+            Answer about “\(term)” only (not anyone else named in the passages): one bold sentence, then 3 to 5 short bullet points of key facts from the passages.
             """
             _ = try await LocalModel.stream(instructions: system, prompt: prompt) { [weak self] in self?.show($0) }
         }
