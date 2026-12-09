@@ -117,6 +117,8 @@ enum SelfTest {
                 if let html = try? String(contentsOf: Store.contentDir(record.id).appendingPathComponent(p.spine[0].href), encoding: .utf8) {
                     entry["coverHTML"] = String(html.suffix(900))
                 }
+                entry["start"] = p.start ?? "none"
+                if file.lastPathComponent.contains("tough"), p.start?.hasSuffix("ch1.xhtml") != true { fail("\(file.lastPathComponent): didn't find where the book begins (\(p.start ?? "none"))") }
                 entry["spineSample"] = p.spine.prefix(4).map { "\($0.href) \($0.words)w" }
                 if record.totalWords < 2000 { fail("\(file.lastPathComponent): only \(record.totalWords) words found") }
                 if p.spine.count < 2 { fail("\(file.lastPathComponent): only \(p.spine.count) chapter") }
@@ -242,6 +244,11 @@ enum SelfTest {
         await stage("reader-contents", hold: 3)
         model.showContents = false
         model.chromeVisible = false
+        try? await Task.sleep(for: .seconds(1))
+        model.askContext = AskContext(term: "", mode: .recap)
+        model.showAsk = true
+        await stage("reader-ask", hold: 6)
+        model.showAsk = false
         try? await Task.sleep(for: .seconds(1))
     }
 }

@@ -390,7 +390,13 @@ final class ReaderController: UIViewController {
             let start = model.readingOrder.prefix(3).first { (model.publication.spine[safe: $0]?.words ?? 0) >= 20 }
             chapter = start ?? model.readingOrder.first ?? 0
         }
-        let target: PaneTarget = state.locator.anchor.map { .anchor($0, fallback: state.locator.progression) } ?? .progression(state.locator.progression)
+        var target: PaneTarget = state.locator.anchor.map { .anchor($0, fallback: state.locator.progression) } ?? .progression(state.locator.progression)
+        if state.updatedAt == .distantPast, let start = model.publication.start, let i = model.publication.spineIndex(forHref: start) {
+            // First time: open where the publisher says the book begins.
+            chapter = i
+            let parts = start.components(separatedBy: "#")
+            target = parts.count > 1 && !parts[1].isEmpty ? .fragment(parts[1]) : .start
+        }
         load(chapter: chapter, into: current, target: target) { [weak self] in
             guard let self else { return }
             self.reveal(self.current, animated: true)

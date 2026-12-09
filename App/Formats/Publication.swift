@@ -13,6 +13,8 @@ struct Publication: Codable, Equatable {
     var fixedLayout: Bool = false
     /// Chapters that aren't tidy XHTML, so they're shown with the more forgiving HTML reader.
     var lenientFiles: [String]? = nil
+    /// Where the book itself begins (past the cover, title pages and front matter), as the publisher marked it.
+    var start: String? = nil
     /// Bumped when the unpacking code changes in a way that needs older books redone.
     var formatVersion: Int = Publication.currentFormatVersion
 

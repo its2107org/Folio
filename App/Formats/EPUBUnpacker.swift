@@ -80,11 +80,22 @@ enum EPUBUnpacker {
 
         // Contents page: EPUB 3 navigation document first, then the older NCX.
         var toc: [TOCEntry] = []
+        var start: String?
         if let nav = items.first(where: { $0.properties.split(separator: " ").contains("nav") }),
            let data = try? Data(contentsOf: dir.appendingPathComponent(nav.href)), let x = XNode.parse(data) {
             let navs = x.all("nav")
             let tocNav = navs.first { ($0.attr("type") ?? "").contains("toc") } ?? navs.first
             if let list = tocNav?.first("ol") { readNavList(list, level: 0, base: nav.href, into: &toc) }
+            if let marks = navs.first(where: { ($0.attr("type") ?? "").contains("landmarks") }),
+               let a = marks.all("a").first(where: { ($0.attr("type") ?? "").split(separator: " ").contains { $0 == "bodymatter" } }),
+               let href = a.attr("href") {
+                start = BookPath.resolve(href, relativeTo: nav.href)
+            }
+        }
+        if start == nil, let guide = opf.first("guide"),
+           let ref = guide.childElements("reference").first(where: { ["text", "start"].contains(($0.attr("type") ?? "").lowercased()) }),
+           let href = ref.attr("href") {
+            start = BookPath.resolve(href, relativeTo: opfDir)
         }
         if toc.isEmpty {
             let ncxItem = spineNode?.attr("toc").flatMap { manifest[$0] }
@@ -121,6 +132,7 @@ enum EPUBUnpacker {
         var publication = Publication(title: title, author: author, language: language, summary: description,
                                       spine: spine, toc: toc, coverPath: cover, rightToLeft: rtl, fixedLayout: fixedLayout)
         publication.lenientFiles = lenient.isEmpty ? nil : lenient
+        if let start, let i = publication.spineIndex(forHref: start), i > 0, i < max(2, spine.count / 2) { publication.start = start }
         for i in publication.toc.indices { publication.toc[i].spineIndex = publication.spineIndex(forHref: publication.toc[i].href) }
         if publication.toc.isEmpty { publication.toc = BookTOC.fallback(for: publication) }
         return (publication, texts)

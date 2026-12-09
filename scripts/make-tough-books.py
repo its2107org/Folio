@@ -81,7 +81,7 @@ def make(name, title, wraps):
     spine = ["cover.xhtml", "title.xhtml", "dedication.xhtml"] + [c[0] for c in chapters]
     manifest = "\n".join(f'<item id="i{k}" href="{f}" media-type="application/xhtml+xml"{" properties=\"svg\"" if f == "cover.xhtml" else ""}/>' for k, f in enumerate(spine))
     nav = "".join(f'<li><a href="{f}">{t}</a></li>' for f, t in chapters)
-    files["OEBPS/nav.xhtml"] = page("Contents", f'<nav epub:type="toc"><ol><li><a href="dedication.xhtml">Dedication</a></li>{nav}</ol></nav>')
+    files["OEBPS/nav.xhtml"] = page("Contents", f'<nav epub:type="toc"><ol><li><a href="dedication.xhtml">Dedication</a></li>{nav}</ol></nav><nav epub:type="landmarks" hidden=""><ol><li><a epub:type="cover" href="cover.xhtml">Cover</a></li><li><a epub:type="bodymatter" href="ch1.xhtml">Start</a></li></ol></nav>')
     files["OEBPS/content.opf"] = f"""<?xml version="1.0" encoding="utf-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
 <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">folio-{name}</dc:identifier><dc:title>{title}</dc:title><dc:creator>A Test Author</dc:creator><dc:language>en</dc:language><meta property="dcterms:modified">2026-12-09T00:00:00Z</meta></metadata>
