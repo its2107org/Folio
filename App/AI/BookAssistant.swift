@@ -68,6 +68,28 @@ struct ReadingPoint {
     }
 
     var bookLine: String { author.isEmpty ? "“\(title)”" : "“\(title)” by \(author)" }
+
+    /// Separate stories or essays: "so far" then means only the piece you're in, never the ones before it.
+    var isCollection: Bool { Collections.isCollection(publication) }
+    var pieceTitle: String { publication.chapterTitle(for: chapter) ?? "" }
+    /// The earlier chapters that belong to what you're reading now.
+    var earlierChapters: [Int] { isCollection ? [] : chaptersBefore }
+    /// How the prompt names what's being read.
+    var workLine: String {
+        isCollection && !pieceTitle.isEmpty ? "“\(pieceTitle)”, one of the separate pieces in \(bookLine). Treat it on its own: ignore every other piece in the book" : bookLine
+    }
+}
+
+enum Collections {
+    /// Story and essay collections, anthologies: from the title, the publisher's description or the subjects.
+    static func isCollection(_ p: Publication) -> Bool {
+        let title = p.title.lowercased()
+        let about = (p.summary ?? "").lowercased()
+        let titleWords = ["stories", "essays", "tales", "collected", "anthology", "selected", "short fiction", "novellas", "relatos", "cuentos", "nouvelles"]
+        if titleWords.contains(where: { title.contains($0) }) { return true }
+        let aboutWords = ["collection", "anthology", "short stories", "essays", "novellas", "stories,", " stories "]
+        return aboutWords.contains(where: { about.contains($0) }) && !about.contains("a novel")
+    }
 }
 
 // MARK: - Chapter notes (cached summaries)
@@ -82,6 +104,33 @@ final class AssistantNotes {
     private var background: Task<Void, Never>?
 
     func note(_ bookID: String, _ chapter: Int) -> String? { load(bookID).chapters[String(chapter)] }
+
+    /// Notes on the current chapter up to where you are, made by the built-in model a piece at a time.
+    /// Finished pieces are kept, so asking again later in the chapter only reads the new pages.
+    func notesSoFar(_ point: ReadingPoint, progress: @escaping (Int, Int) -> Void) async throws -> String {
+        let pieces = Self.chunks(point.currentChapterSoFar, size: LocalModel.chunkCharacters)
+        guard !pieces.isEmpty else { return "" }
+        let instructions = "You keep concise notes on a book for its reader. Plain prose, no headings, no preamble. Only what the passage says; never invent anything."
+        var notes: [String] = []
+        for (i, piece) in pieces.enumerated() {
+            try Task.checkCancellation()
+            progress(i, pieces.count)
+            let key = "\(point.chapter)#\(i)"
+            let complete = i < pieces.count - 1
+            if complete, let n = load(point.bookID).chapters[key] { notes.append(n); continue }
+            let n = try await LocalModel.complete(instructions: instructions, prompt: """
+            Passage \(i + 1) of \(point.workLine):
+
+            \(piece)
+
+            In 2 to 4 sentences, note what happens here and who is involved, by name. Only what this passage says.
+            """)
+            if complete { var f = load(point.bookID); f.chapters[key] = n; cache[point.bookID] = f; if let d = try? JSONEncoder().encode(f) { try? d.write(to: Store.notesURL(point.bookID)) } }
+            notes.append(n)
+        }
+        progress(pieces.count, pieces.count)
+        return try await Self.combine(notes, book: point.workLine, instructions: instructions)
+    }
 
     private func load(_ id: String) -> File {
         if let f = cache[id] { return f }
@@ -242,7 +291,7 @@ enum Mentions {
         let q = term.trimmingCharacters(in: .whitespacesAndNewlines)
         guard q.count >= 2 else { return [] }
         var out: [Passage] = []
-        for c in point.chaptersBefore + [point.chapter] {
+        for c in point.earlierChapters + [point.chapter] {
             let text = c == point.chapter ? point.currentChapterSoFar : Store.chapterText(point.bookID, c)
             var ranges: [Range<String.Index>] = []
             var search = text.startIndex..<text.endIndex
@@ -330,7 +379,7 @@ final class AskSession {
     private func show(_ s: String) { text = s }
 
     private func ensureNotes(_ point: ReadingPoint, _ engine: AssistantEngine) async throws {
-        let needed = point.chaptersBefore
+        let needed = point.earlierChapters
         try await AssistantNotes.shared.ensure(bookID: point.bookID, title: point.title, author: point.author,
                                                chapters: needed, engine: engine) { [weak self] done, total in
             Task { @MainActor in
@@ -341,7 +390,7 @@ final class AskSession {
 
     private func notesText(_ point: ReadingPoint, maxCharacters: Int) -> String {
         var parts: [String] = []
-        for c in point.chaptersBefore {
+        for c in point.earlierChapters {
             guard let n = AssistantNotes.shared.note(point.bookID, c), n != "—" else { continue }
             let title = point.publication.chapterTitle(for: c) ?? "Section"
             parts.append("[\(title)] \(n)")
@@ -357,14 +406,14 @@ final class AskSession {
         status = "Writing your catch-up…"
         let current = point.currentChapterSoFar
         let system = """
-        You help someone pick a book back up after a break. Use ONLY the notes and text given, which stop exactly where the reader stopped. Never reveal, hint at or guess what happens next. Write in warm, plain British English. Use Markdown: short paragraphs, bold names the first time they appear, and bullet lists where asked. No preamble.
+        You help someone pick a book back up after a break. Use ONLY the notes and text given, which stop exactly where the reader stopped; ignore anything you may know about this book from elsewhere. Never reveal, hint at or guess what happens next. Write in warm, plain British English. Use Markdown: short paragraphs, bold names the first time they appear, and bullet lists where asked. No preamble.
         """
         switch engine {
         case .claude:
             let prompt = """
-            Book: \(point.bookLine)
+            Reading: \(point.workLine)
 
-            Notes on each section read so far:
+            Notes on each earlier section of it read so far:
             \(notesText(point, maxCharacters: 300_000))
 
             The current section, up to where the reader stopped:
@@ -379,28 +428,33 @@ final class AskSession {
             """
             _ = try await Claude.stream(model: Claude.answerModel, system: system, prompt: prompt, maxTokens: 1800) { [weak self] in self?.show($0) }
         case .local:
-            let recent = String(current.suffix(3500))
-            var notes = notesText(point, maxCharacters: 100_000)
-            if notes.count > 4500 {
-                // Too much for the built-in model in one go: condense the older part first.
-                let older = String(notes.dropLast(2500)), newer = String(notes.suffix(2500))
-                let pieces = AssistantNotes.chunks(older, size: 5500)
+            // The built-in model has a small memory: read this chapter (or story) so far in pieces first,
+            // so the catch-up covers all of it, not just the last page.
+            status = "Reading back through \(point.isCollection ? "this story" : "this chapter")…"
+            let soFar = try await AssistantNotes.shared.notesSoFar(point) { [weak self] done, total in
+                Task { @MainActor in self?.status = total > 1 ? "Reading back through \(point.isCollection ? "this story" : "this chapter") (\(done) of \(total))…" : "Thinking…" }
+            }
+            status = "Writing your catch-up…"
+            var earlier = notesText(point, maxCharacters: 100_000)
+            if earlier.count > 2500 {
+                let pieces = AssistantNotes.chunks(earlier, size: 5500)
                 var condensed: [String] = []
                 for p in pieces {
                     condensed.append(try await LocalModel.complete(instructions: system, prompt: "Summarise these notes on part of \(point.bookLine) in about 100 words, keeping names and the order of events:\n\n\(p)"))
                 }
-                notes = try await AssistantNotes.combine(condensed, book: point.bookLine, instructions: system) + "\n\n" + newer
+                earlier = try await AssistantNotes.combine(condensed, book: point.bookLine, instructions: system)
+                if earlier.count > 2500 { earlier = String(earlier.suffix(2500)) }
             }
             let prompt = """
-            Book: \(point.bookLine)
+            Reading: \(point.workLine)
+            \(earlier.isEmpty ? "" : "\nEarlier chapters, in brief:\n\(earlier)\n")
+            What has happened so far in \(point.isCollection ? "this story" : "this chapter"), in order:
+            \(String(soFar.suffix(2500)))
 
-            Notes on what the reader has read so far:
-            \(notes)
+            The last lines the reader read:
+            \(String(current.suffix(1200)))
 
-            The last pages the reader read:
-            \(recent)
-
-            Write a catch-up: a short "**The story so far**" paragraph, then "**Where you left off**" in two sentences, then "**People to remember**" as a short bullet list.
+            Write a catch-up: "**The story so far**" in one short paragraph, then "**Where you left off**" in two sentences about the last lines, then "**People to remember**" as a short bullet list (name: who they are). Only use what is written above.
             """
             _ = try await LocalModel.stream(instructions: system, prompt: prompt) { [weak self] in self?.show($0) }
         }
@@ -415,7 +469,7 @@ final class AskSession {
             .filter { $0.chapter < point.chapter || $0.chapter == point.chapter }
         status = all.isEmpty ? "Thinking…" : "Reading \(all.count) mention\(all.count == 1 ? "" : "s")…"
         let system = """
-        You explain things to a reader partway through a book. Use ONLY the passages given, which all come from before the reader's current point; never reveal, hint at or guess anything later. If the book doesn't explain the term, you may give a brief general definition, clearly labelled "Generally:", with nothing about this book's plot. Plain British English, Markdown, no preamble.
+        You explain things to a reader partway through a book. Use ONLY the passages given, which all come from before the reader's current point (ignore anything you may know about this book from elsewhere); never reveal, hint at or guess anything later. If the book doesn't explain the term, you may give a brief general definition, clearly labelled "Generally:", with nothing about this book's plot. Plain British English, Markdown, no preamble.
         """
         let seen = context.before.isEmpty ? "" : "\nWhere the reader just saw it: “…\(context.before.suffix(250))\(term)\(context.after.prefix(250))…”\n"
         switch engine {
@@ -423,7 +477,7 @@ final class AskSession {
             let picked = Mentions.pick(all, maxCharacters: 60_000)
             let passages = picked.map { "[\(point.publication.chapterTitle(for: $0.chapter) ?? "")] …\($0.text)…" }.joined(separator: "\n\n")
             let prompt = """
-            Book: \(point.bookLine)
+            Reading: \(point.workLine)
             The reader asks: who or what is “\(term)”?
             \(seen)
             Passages mentioning it, in order (\(all.count) in total so far):
@@ -436,7 +490,7 @@ final class AskSession {
             let picked = Mentions.pick(all, maxCharacters: 5200)
             let passages = picked.map { "…\($0.text)…" }.joined(separator: "\n")
             let prompt = """
-            Book: \(point.bookLine). Who or what is “\(term)”?
+            Reading: \(point.workLine). Who or what is “\(term)”?
             \(seen)
             Passages that mention it:
             \(passages.isEmpty ? "(none)" : passages)
@@ -457,13 +511,13 @@ final class AskSession {
         var passages: [Mentions.Passage] = []
         for w in words.prefix(4) { passages += Mentions.passages(of: w, in: point, context: 250) }
         let system = """
-        You answer questions about a book for someone partway through it. Use ONLY the notes and passages given, which all come from before the reader's current point. Never reveal or guess what happens later; if the answer isn't in what they've read, say so. Plain British English, Markdown, no preamble, under 200 words.
+        You answer questions about a book for someone partway through it. Use ONLY the notes and passages given, which all come from before the reader's current point; ignore anything you may know about this book from elsewhere. Never reveal or guess what happens later; if the answer isn't in what they've read, say plainly that the book hasn't said yet. Plain British English, Markdown, no preamble, under 200 words.
         """
         switch engine {
         case .claude:
             let picked = Mentions.pick(passages, maxCharacters: 40_000).map { "…\($0.text)…" }.joined(separator: "\n\n")
             let prompt = """
-            Book: \(point.bookLine)
+            Reading: \(point.workLine)
             Notes so far:
             \(notesText(point, maxCharacters: 200_000))
 
@@ -477,11 +531,16 @@ final class AskSession {
             """
             _ = try await Claude.stream(model: Claude.answerModel, system: system, prompt: prompt, maxTokens: 900) { [weak self] in self?.show($0) }
         case .local:
-            let picked = Mentions.pick(passages, maxCharacters: 3000).map { "…\($0.text)…" }.joined(separator: "\n")
+            let soFar = try await AssistantNotes.shared.notesSoFar(point) { [weak self] done, total in
+                Task { @MainActor in self?.status = total > 1 ? "Reading back (\(done) of \(total))…" : "Thinking…" }
+            }
+            status = "Thinking…"
+            let picked = Mentions.pick(passages, maxCharacters: 2500).map { "…\($0.text)…" }.joined(separator: "\n")
             let prompt = """
-            Book: \(point.bookLine)
-            Recent notes: \(notesText(point, maxCharacters: 2000))
-            Latest pages: \(point.currentChapterSoFar.suffix(1500))
+            Reading: \(point.workLine)
+            Earlier: \(notesText(point, maxCharacters: 1200))
+            So far in \(point.isCollection ? "this story" : "this chapter"): \(String(soFar.suffix(1800)))
+            Latest pages: \(point.currentChapterSoFar.suffix(1200))
             Related passages:
             \(picked)
 
