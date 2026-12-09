@@ -150,4 +150,48 @@ final class FolioSwipeTests: XCTestCase {
         XCTAssertTrue(pageLabel.exists, "The book closed while swiping back")
         shot("swipe-4-back-across")
     }
+
+    /// The "Page turn" style: each swipe or tap turns exactly one page with the book-like animation.
+    func testPageTurnStyleTurnsOnePage() throws {
+        app.terminate()
+        app.launchArguments = ["-FolioUITest", "-FolioCurl"]
+        app.launch()
+        XCTAssertTrue(pageLabel.waitForExistence(timeout: 30), "Reading screen didn't open")
+        var total = 0
+        for _ in 0..<90 {
+            let t = page()?.1 ?? 0
+            Thread.sleep(forTimeInterval: 1)
+            if t == (page()?.1 ?? -1), t > 0, t == total { break }
+            total = t
+        }
+        settle()
+        guard var (p, _) = page() else { return XCTFail("No page number") }
+        let step = app.windows.firstMatch.frame.width > app.windows.firstMatch.frame.height && app.windows.firstMatch.frame.width >= 900 ? 2 : 1
+        for i in 1...4 {
+            app.swipeLeft()
+            settle()
+            var now = page()?.0 ?? -1
+            if i == 1, now == p, !debug.contains("swipe") {
+                app.swipeLeft(); settle(); now = page()?.0 ?? -1
+            }
+            XCTAssertEqual(now, p + step, "Page-turn swipe \(i) forward went from \(p) to \(now); \(debug)")
+            p = now
+            if i == 2 {
+                // Catch the page mid-turn for the screenshots.
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+                Thread.sleep(forTimeInterval: 0.2)
+                shot("turn-1-midway")
+                settle()
+                p = page()?.0 ?? p
+            }
+        }
+        app.swipeRight()
+        settle()
+        XCTAssertEqual(page()?.0, p - step, "Page-turn swipe back should go back one page; \(debug)")
+        p = page()?.0 ?? p
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5)).tap()
+        settle()
+        XCTAssertEqual(page()?.0, p - step, "Tap on the left should go back one page")
+        shot("turn-2-done")
+    }
 }

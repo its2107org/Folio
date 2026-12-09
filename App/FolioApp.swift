@@ -8,6 +8,7 @@ struct FolioApp: App {
     @Environment(\.scenePhase) private var phase
 
     init() {
+        _ = NetworkWatch.shared
         AppModel.shared.launch()
     }
 
@@ -63,6 +64,7 @@ final class AppModel {
         guard !launched else { return }
         launched = true
         if ProcessInfo.processInfo.arguments.contains("-FolioSelfTest") { SelfTest.prepare() }
+        if AITest.isRunning { AITest.prepare() }
         if ProcessInfo.processInfo.arguments.contains("-FolioUITest") { SelfTest.prepareUITest() }
         SyncEngine.shared.start()
         Spotlight.index(Library.shared.books)

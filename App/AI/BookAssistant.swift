@@ -32,12 +32,14 @@ enum AssistantEngine: String, Codable {
         switch AssistantSettings.choice {
         case .claude:
             guard KeyStore.hasKey else { throw AssistantError.noKey }
+            // No signal (a plane, the subway): the built-in model answers instead of an error.
+            if !NetworkWatch.shared.online, LocalModel.isAvailable { return .local }
             return .claude
         case .onDevice:
             guard LocalModel.isAvailable else { throw AssistantError.unavailable(LocalModel.unavailableReason) }
             return .local
         case .automatic:
-            if KeyStore.hasKey { return .claude }
+            if KeyStore.hasKey, NetworkWatch.shared.online || !LocalModel.isAvailable { return .claude }
             if LocalModel.isAvailable { return .local }
             throw AssistantError.noKey
         }
@@ -295,11 +297,13 @@ final class AskSession {
         task = Task {
             do {
                 let engine = try AssistantEngine.current()
-                engineLabel = engine == .claude ? "Claude" : "On this device"
-                switch context.mode {
-                case .recap: try await recap(point, engine)
-                case .lookup: try await lookup(context, point, engine)
-                case .question: try await question(context.term, point, engine)
+                do {
+                    try await answer(context, point, engine)
+                } catch let e as AssistantError where engine == .claude && e.isConnection && LocalModel.isAvailable {
+                    // Lost the connection partway: carry on with the built-in model, no error.
+                    try await answer(context, point, .local)
+                } catch let e as URLError where engine == .claude && LocalModel.isAvailable && e.code != .cancelled {
+                    try await answer(context, point, .local)
                 }
             } catch is CancellationError {
             } catch {
@@ -310,6 +314,16 @@ final class AskSession {
             }
             working = false
             status = ""
+        }
+    }
+
+    private func answer(_ context: AskContext, _ point: ReadingPoint, _ engine: AssistantEngine) async throws {
+        text = ""
+        engineLabel = engine == .claude ? "Claude" : "On this device"
+        switch context.mode {
+        case .recap: try await recap(point, engine)
+        case .lookup: try await lookup(context, point, engine)
+        case .question: try await question(context.term, point, engine)
         }
     }
 

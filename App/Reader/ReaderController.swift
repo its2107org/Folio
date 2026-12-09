@@ -552,6 +552,9 @@ final class ReaderController: UIViewController {
             switch model.settings.pageTurn {
             case .slide:
                 current.show(screen: target, animated: true)
+            case .curl:
+                pageFlip(forward: step > 0) { self.current.show(screen: target, animated: false) }
+                settled()
             case .fade:
                 crossfade { self.current.show(screen: target, animated: false) }
                 settled()
@@ -563,6 +566,80 @@ final class ReaderController: UIViewController {
             moveChapter(step)
         }
         if model.chromeVisible { model.chromeVisible = false }
+    }
+
+    /// A book-like page turn: the old page swings away on its spine, shading as it goes, over the new one.
+    private func pageFlip(forward: Bool, _ change: () -> Void) {
+        guard let snap = current.view.snapshotView(afterScreenUpdates: false) else { change(); return }
+        let b = current.view.frame
+        let sheet = UIView(frame: b)
+        sheet.backgroundColor = model.theme.background
+        sheet.isUserInteractionEnabled = false
+        snap.frame = sheet.bounds
+        sheet.addSubview(snap)
+        let shade = UIView(frame: sheet.bounds)
+        let g = CAGradientLayer()
+        g.frame = shade.bounds
+        g.startPoint = CGPoint(x: forward ? 0 : 1, y: 0.5)
+        g.endPoint = CGPoint(x: forward ? 1 : 0, y: 0.5)
+        g.colors = [UIColor.black.withAlphaComponent(0.05).cgColor, UIColor.black.withAlphaComponent(0.4).cgColor]
+        shade.layer.addSublayer(g)
+        shade.alpha = 0
+        sheet.addSubview(shade)
+        let under = UIView(frame: b)
+        under.backgroundColor = .black
+        under.alpha = 0.16
+        under.isUserInteractionEnabled = false
+        sheet.layer.shadowColor = UIColor.black.cgColor
+        sheet.layer.shadowOpacity = 0.25
+        sheet.layer.shadowRadius = 10
+        container.addSubview(under)
+        container.addSubview(sheet)
+        change()
+        container.bringSubviewToFront(under)
+        container.bringSubviewToFront(sheet)
+        sheet.layer.anchorPoint = CGPoint(x: forward ? 0 : 1, y: 0.5)
+        sheet.layer.position = CGPoint(x: forward ? b.minX : b.maxX, y: b.midY)
+        var p = CATransform3DIdentity
+        p.m34 = -1.0 / 1100
+        sheet.transform3D = p
+        UIView.animate(withDuration: 0.45, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
+            sheet.transform3D = CATransform3DRotate(p, forward ? -.pi / 2 : .pi / 2, 0, 1, 0)
+            shade.alpha = 1
+            under.alpha = 0
+        } completion: { _ in
+            sheet.removeFromSuperview()
+            under.removeFromSuperview()
+        }
+    }
+
+    /// Swipes for the page-turn style, where pages don't slide under the finger.
+    private lazy var swipeForward: UISwipeGestureRecognizer = {
+        let g = UISwipeGestureRecognizer(target: self, action: #selector(swiped(_:)))
+        g.direction = .left
+        return g
+    }()
+    private lazy var swipeBack: UISwipeGestureRecognizer = {
+        let g = UISwipeGestureRecognizer(target: self, action: #selector(swiped(_:)))
+        g.direction = .right
+        return g
+    }()
+
+    @objc private func swiped(_ g: UISwipeGestureRecognizer) {
+        log("swipe \(g.direction == .left ? "forward" : "back")")
+        turn(g.direction == .left ? 1 : -1)
+    }
+
+    /// Slide lets the page follow your finger; the other styles turn a whole page per swipe.
+    private func applyTurnStyle() {
+        let flip = model.settings.pageTurn == .curl
+        if swipeForward.view == nil {
+            container.addGestureRecognizer(swipeForward)
+            container.addGestureRecognizer(swipeBack)
+        }
+        swipeForward.isEnabled = flip
+        swipeBack.isEnabled = flip
+        for p in panes { p.view.scrollView.isScrollEnabled = !flip }
     }
 
     private func crossfade(_ change: () -> Void) {
@@ -603,7 +680,12 @@ final class ReaderController: UIViewController {
         pane.view.alpha = 1
         container.bringSubviewToFront(pane.view)
         let style = model.settings.pageTurn
-        if style == .slide {
+        if style == .curl {
+            pageFlip(forward: direction > 0) {
+                pane.view.frame = b
+                self.finishSwap(to: pane)
+            }
+        } else if style == .slide {
             pane.view.frame = b.offsetBy(dx: direction > 0 ? b.width : -b.width, dy: 0)
             container.bringSubviewToFront(pane.view)
             UIView.animate(withDuration: 0.32, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0.4, options: [.allowUserInteraction]) {
@@ -818,6 +900,7 @@ final class ReaderController: UIViewController {
         dimView.alpha = CGFloat(model.settings.dim) * 0.65
         dimView.isHidden = model.settings.dim <= 0.01
         overrideUserInterfaceStyle = t.isDark ? .dark : .light
+        applyTurnStyle()
         if opened { updateLabels() }
     }
 

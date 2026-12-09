@@ -1,6 +1,24 @@
 import Foundation
 import UIKit
 
+import Network
+
+/// Whether there's a usable internet connection right now (no signal, airplane mode and so on).
+final class NetworkWatch: @unchecked Sendable {
+    static let shared = NetworkWatch()
+    private let monitor = NWPathMonitor()
+    private let lock = NSLock()
+    private var _online = true
+    var online: Bool { lock.lock(); defer { lock.unlock() }; return _online }
+    private init() {
+        monitor.pathUpdateHandler = { [weak self] path in
+            guard let self else { return }
+            self.lock.lock(); self._online = path.status == .satisfied; self.lock.unlock()
+        }
+        monitor.start(queue: DispatchQueue(label: "folio.network"))
+    }
+}
+
 enum AssistantError: LocalizedError {
     case noKey, badKey, noCredit, busy, offline, dropped, declined, unavailable(String), other(String)
 
@@ -17,6 +35,11 @@ enum AssistantError: LocalizedError {
         case .other(let m): m
         }
     }
+
+    /// The connection, not Claude, is the problem: the built-in model can take over.
+    var isConnection: Bool {
+        switch self { case .offline, .dropped: true; default: false }
+    }
 }
 
 /// Talks to Claude directly from the device with the owner's own key.
@@ -27,7 +50,7 @@ enum Claude {
 
     private static let session: URLSession = {
         let c = URLSessionConfiguration.default
-        c.timeoutIntervalForRequest = 120
+        c.timeoutIntervalForRequest = 30 // a dead plane or café Wi-Fi shouldn't leave you waiting
         c.timeoutIntervalForResource = 300
         return URLSession(configuration: c)
     }()
@@ -136,9 +159,10 @@ enum Claude {
     private static func mapNetwork(_ error: Error, attempt: Int) throws {
         guard let e = error as? URLError else { throw AssistantError.other(error.localizedDescription) }
         switch e.code {
-        case .notConnectedToInternet, .dataNotAllowed: throw AssistantError.offline
-        case .networkConnectionLost, .timedOut, .cannotConnectToHost, .secureConnectionFailed:
-            if attempt >= 2 { throw AssistantError.dropped }
+        case .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff, .cannotFindHost, .dnsLookupFailed, .appTransportSecurityRequiresSecureConnection: throw AssistantError.offline
+        case .networkConnectionLost, .timedOut, .cannotConnectToHost, .secureConnectionFailed, .serverCertificateUntrusted:
+            // With the built-in model to fall back on, don't keep a reader waiting on a bad connection.
+            if attempt >= 2 || LocalModel.isAvailable { throw AssistantError.dropped }
         default: throw AssistantError.other(e.localizedDescription)
         }
     }

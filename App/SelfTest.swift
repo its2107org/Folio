@@ -22,7 +22,7 @@ enum SelfTest {
     static func prepareUITest() {
         var s = ReaderSettings.saved
         s.autoNight = false
-        s.pageTurn = .slide
+        s.pageTurn = ProcessInfo.processInfo.arguments.contains("-FolioCurl") ? .curl : .slide
         ReaderSettings.saved = s
         Task {
             try? await Task.sleep(for: .seconds(1.5))

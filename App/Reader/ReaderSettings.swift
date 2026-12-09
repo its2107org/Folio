@@ -82,10 +82,10 @@ struct ReaderFont: Identifiable, Equatable {
 }
 
 enum PageTurn: String, Codable, CaseIterable, Identifiable {
-    case slide, fade, instant
+    case slide, curl, fade, instant
     var id: String { rawValue }
     var label: String {
-        switch self { case .slide: "Slide"; case .fade: "Fade"; case .instant: "Instant" }
+        switch self { case .slide: "Slide"; case .curl: "Page turn"; case .fade: "Fade"; case .instant: "None" }
     }
 }
 
