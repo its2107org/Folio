@@ -4,14 +4,20 @@
 set -eo pipefail
 KIND=${1:-iPhone}
 
-UDID=$(xcrun simctl list devices available -j | KIND=$KIND python3 -c '
-import json,sys,os
-k=os.environ["KIND"]
+xcrun simctl list runtimes | grep -i ios || true
+# Newest iOS runtime unless IOS is set (e.g. IOS=26.5), so we test what's on people's phones.
+UDID=$(xcrun simctl list devices available -j | KIND=$KIND IOS=${IOS:-} python3 -c '
+import json,sys,os,re
+k=os.environ["KIND"]; want=os.environ["IOS"].replace(".","-")
 d=json.load(sys.stdin)["devices"]
-c=[x for r,l in d.items() if "iOS" in r for x in l if x["name"].startswith(k) and ("Pro" in x["name"]) and "Max" not in x["name"] and "13" not in x["name"]]
-if not c: c=[x for r,l in d.items() if "iOS" in r for x in l if x["name"].startswith(k)]
-c.sort(key=lambda x:x["name"])
-print(c[-1]["udid"])')
+def ver(r): return tuple(int(x) for x in re.findall(r"iOS-([\d-]+)", r)[0].split("-")) if "iOS-" in r else (0,)
+rts=[r for r in d if "iOS" in r and (not want or r.endswith("iOS-"+want))]
+rts.sort(key=ver)
+for r in reversed(rts):
+    c=[x for x in d[r] if x["name"].startswith(k) and "Pro" in x["name"] and "Max" not in x["name"]] or [x for x in d[r] if x["name"].startswith(k)]
+    if c:
+        c.sort(key=lambda x:x["name"]); print(c[-1]["udid"]); sys.stderr.write("runtime %s device %s\n" % (r, c[-1]["name"])); break
+')
 echo "Using simulator $UDID"
 
 if [ ! -d build/Build/Products/Debug-iphonesimulator/Folio.app ]; then

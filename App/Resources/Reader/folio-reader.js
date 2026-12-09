@@ -41,7 +41,7 @@
   box-sizing: border-box !important;
   columns: auto !important;
   column-count: ${cols} !important;
-  column-width: auto !important;
+  column-width: ${Math.floor(W / cols)}px !important; /* WebKit before iOS 27 makes no columns for "1 column, auto width" */
   column-gap: 0 !important;
   column-fill: auto !important;
   column-rule: none !important;
