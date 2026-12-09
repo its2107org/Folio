@@ -271,6 +271,12 @@ final class ReaderController: UIViewController {
         dimView.backgroundColor = .black
         view.addSubview(warmthView)
         view.addSubview(dimView)
+        NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.model.flushState()
+                Library.shared.saveNow()
+            }
+        }
         if ProcessInfo.processInfo.arguments.contains("-FolioUITest") {
             let d = UILabel(frame: CGRect(x: 0, y: 0, width: 4, height: 4))
             d.text = "-"
@@ -280,12 +286,6 @@ final class ReaderController: UIViewController {
             d.accessibilityLabel = "no drag yet"
             view.addSubview(d)
             debugLabel = d
-            let watcher = UIPanGestureRecognizer(target: self, action: #selector(touchSeen(_:)))
-            watcher.cancelsTouchesInView = false
-            watcher.delaysTouchesBegan = false
-            watcher.delaysTouchesEnded = false
-            watcher.delegate = self
-            view.addGestureRecognizer(watcher)
         }
         applyTheme()
     }
@@ -317,6 +317,16 @@ final class ReaderController: UIViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        if debugLabel != nil, let window = view.window, !(window.gestureRecognizers ?? []).contains(where: { $0.name == "folio.watch" }) {
+            // UI tests: note every touch anywhere in the window, and what it landed on.
+            let watcher = UIPanGestureRecognizer(target: self, action: #selector(touchSeen(_:)))
+            watcher.name = "folio.watch"
+            watcher.cancelsTouchesInView = false
+            watcher.delaysTouchesBegan = false
+            watcher.delaysTouchesEnded = false
+            watcher.delegate = self
+            window.addGestureRecognizer(watcher)
+        }
         if sceneStyleWatch == nil, let scene = view.window?.windowScene {
             // Follow the phone's Dark Mode. The scene reports the system's choice, unaffected by the look this screen forces.
             model.isDark = scene.traitCollection.userInterfaceStyle == .dark
@@ -330,6 +340,9 @@ final class ReaderController: UIViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        if let window = view.window {
+            for g in window.gestureRecognizers ?? [] where g.name == "folio.watch" { window.removeGestureRecognizer(g) }
+        }
         idleTimer?.invalidate()
         UIApplication.shared.isIdleTimerDisabled = false
         paginator?.cancel()
@@ -501,6 +514,7 @@ final class ReaderController: UIViewController {
     }
 
     func reload(pane: ChapterPane) {
+        model.flushState()
         let target: PaneTarget = pane === current ? (model.state.locator.anchor.map { .anchor($0, fallback: model.state.locator.progression) } ?? .screen(model.screen)) : .start
         load(chapter: pane.chapter, into: pane, target: target) { [weak self, weak pane] in
             guard let pane else { return }
@@ -616,6 +630,7 @@ final class ReaderController: UIViewController {
     func goTo(chapter: Int, target: PaneTarget, rememberBack: Bool = false) {
         guard model.publication.spine[safe: chapter] != nil else { return }
         if rememberBack {
+            model.flushState()
             model.backLocation = model.state.locator
         }
         if chapter == current.chapter, current.isReady {
@@ -716,7 +731,7 @@ final class ReaderController: UIViewController {
 
     @objc private func touchSeen(_ g: UIPanGestureRecognizer) {
         if g.state == .began {
-            let hit = view.hitTest(g.location(in: view), with: nil)
+            let hit = g.view?.hitTest(g.location(in: g.view), with: nil)
             log("touch on \(hit.map { String(describing: type(of: $0)) } ?? "nothing") cur=\(current?.chapter ?? -1) ready=\(current?.isReady ?? false) trans=\(transitioning) fr=\(current.map { "\(Int($0.view.frame.minX))" } ?? "-") a=\(current.map { "\($0.view.alpha)" } ?? "-")")
         }
     }

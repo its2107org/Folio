@@ -145,7 +145,7 @@ final class ReaderModel {
         if let previous, isNextPage(from: previous, to: (c, s)) {
             let words = (publication.spine[safe: previous.chapter]?.words ?? 0) / max(1, screensFor(previous.chapter))
             let seconds = now.timeIntervalSince(pageShownAt)
-            library.updateState(bookID) { _ = Pace.record(words: words, seconds: seconds, into: &$0) }
+            pendingPace.append((words, seconds))
         }
         if previous == nil || previous!.chapter != c || previous!.screen != s { pageShownAt = now }
         lastPage = (c, s)
@@ -153,15 +153,41 @@ final class ReaderModel {
         let progression = n > 1 ? Double(s) / Double(n - 1) : 0
         let locator = Locator(chapter: c, progression: progression, anchor: anchor)
         let overall = progress
-        library.updateState(bookID) {
-            $0.locator = locator
-            $0.progress = overall
+        // Saving to the library makes the whole library redraw, so it waits until page turning pauses:
+        // a page turn never has to wait for it.
+        pendingPosition = (locator, overall)
+        flushTask?.cancel()
+        flushTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            self?.flushState()
         }
         if overall > 0.985 && record.finishedAt == nil && c == readingOrder.last && s >= n - 1 {
             library.setFinished(bookID, true)
         }
         updateActivity(locator)
         AssistantNotes.shared.noteProgress(bookID: bookID, chapter: c)
+    }
+
+    private var pendingPace: [(words: Int, seconds: Double)] = []
+    private var pendingPosition: (Locator, Double)?
+    private var flushTask: Task<Void, Never>?
+
+    /// Writes the reading position and pace to the library now.
+    func flushState() {
+        flushTask?.cancel()
+        flushTask = nil
+        guard pendingPosition != nil || !pendingPace.isEmpty else { return }
+        let pace = pendingPace, position = pendingPosition
+        pendingPace = []
+        pendingPosition = nil
+        library.updateState(bookID) { state in
+            for p in pace { _ = Pace.record(words: p.words, seconds: p.seconds, into: &state) }
+            if let position {
+                state.locator = position.0
+                state.progress = position.1
+            }
+        }
     }
 
     private func isNextPage(from a: (chapter: Int, screen: Int), to b: (chapter: Int, screen: Int)) -> Bool {
@@ -206,6 +232,7 @@ final class ReaderModel {
     }
 
     func endActivity() {
+        flushState()
         activity?.invalidate()
         activity = nil
     }

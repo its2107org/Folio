@@ -14,6 +14,10 @@ struct AskSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    choices
+                    Label("Only uses the book up to page \(model.currentPage). Nothing after it.", systemImage: "eye.slash")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                     if let error = session.error {
                         Label(error, systemImage: "exclamationmark.circle")
                             .font(.subheadline)
@@ -39,8 +43,7 @@ struct AskSheet: View {
                     }
 
                     if !session.working && !session.text.isEmpty {
-                        followUps
-                        Text("Spoiler-free · \(session.engineLabel)")
+                        Text("Answered by \(session.engineLabel)")
                             .font(.caption).foregroundStyle(.tertiary)
                     }
                 }
@@ -94,7 +97,8 @@ struct AskSheet: View {
         .padding(.top, 6)
     }
 
-    private var followUps: some View {
+    /// The three things people most often want, always on show; the one you're looking at is highlighted.
+    private var choices: some View {
         let options: [FollowUp] = [
             FollowUp(label: "Story so far", prompt: ""),
             FollowUp(label: "This chapter", prompt: "Summarise just the current chapter up to where I am, in a few short bullet points."),
@@ -104,18 +108,22 @@ struct AskSheet: View {
             HStack(spacing: 8) {
                 ForEach(options, id: \.label) { option in
                     let isCurrent = option.prompt.isEmpty ? (current ?? context).mode == .recap : (current ?? context).term == option.prompt
-                    if !isCurrent {
-                        Button(option.label) {
-                            start(option.prompt.isEmpty ? AskContext(term: "", mode: .recap) : AskContext(term: option.prompt, mode: .question))
-                        }
-                        .font(.subheadline.weight(.medium))
-                        .padding(.horizontal, 14).padding(.vertical, 8)
-                        .glassEffect(.regular.interactive(), in: .capsule)
+                    Button {
+                        guard !isCurrent else { return }
+                        start(option.prompt.isEmpty ? AskContext(term: "", mode: .recap) : AskContext(term: option.prompt, mode: .question))
+                    } label: {
+                        Text(option.label)
+                            .font(.subheadline.weight(isCurrent ? .semibold : .medium))
+                            .padding(.horizontal, 14).padding(.vertical, 8)
                     }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(isCurrent ? Color.accentColor : .primary)
+                    .glassEffect(isCurrent ? .regular.tint(.accentColor.opacity(0.18)).interactive() : .regular.interactive(), in: .capsule)
+                    .accessibilityAddTraits(isCurrent ? .isSelected : [])
                 }
             }
         }
-        .padding(.top, 4)
+        .scrollClipDisabled()
     }
 
     private var askBar: some View {
