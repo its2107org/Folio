@@ -56,6 +56,14 @@ final class ChapterPane: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
         w.isInspectable = false
         w.alpha = 0
         w.menuProvider = { [weak self] in self?.owner?.selectionMenu() ?? [] }
+        if ProcessInfo.processInfo.arguments.contains("-FolioUITest") {
+            w.scrollView.panGestureRecognizer.addTarget(self, action: #selector(panLog(_:)))
+        }
+    }
+
+    @objc private func panLog(_ g: UIPanGestureRecognizer) {
+        let names: [UIGestureRecognizer.State: String] = [.began: "began", .ended: "ended", .cancelled: "cancelled", .failed: "failed"]
+        if let n = names[g.state] { owner?.log("pane\(chapter) pan \(n)") }
     }
 
     var pageWidth: CGFloat { max(1, view.bounds.width) }
@@ -217,6 +225,7 @@ final class ReaderController: UIViewController {
     private var idleTimer: Timer?
     private var settleWork: DispatchWorkItem?
     private var debugLabel: UILabel?
+    private var sceneStyleWatch: UITraitChangeRegistration?
 
     var onTapMiddle: (() -> Void)?
 
@@ -271,6 +280,12 @@ final class ReaderController: UIViewController {
             d.accessibilityLabel = "no drag yet"
             view.addSubview(d)
             debugLabel = d
+            let watcher = UIPanGestureRecognizer(target: self, action: #selector(touchSeen(_:)))
+            watcher.cancelsTouchesInView = false
+            watcher.delaysTouchesBegan = false
+            watcher.delaysTouchesEnded = false
+            watcher.delegate = self
+            view.addGestureRecognizer(watcher)
         }
         applyTheme()
     }
@@ -302,6 +317,13 @@ final class ReaderController: UIViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        if sceneStyleWatch == nil, let scene = view.window?.windowScene {
+            // Follow the phone's Dark Mode. The scene reports the system's choice, unaffected by the look this screen forces.
+            model.isDark = scene.traitCollection.userInterfaceStyle == .dark
+            sceneStyleWatch = scene.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (scene: UIWindowScene, _: UITraitCollection) in
+                self?.model.isDark = scene.traitCollection.userInterfaceStyle == .dark
+            }
+        }
         becomeFirstResponder()
         resetIdleTimer()
     }
@@ -679,9 +701,24 @@ final class ReaderController: UIViewController {
         }
     }
 
-    /// UI-test readout of the last drag.
+    /// UI-test readout of the last drag and recent touches.
+    private var touchLog: [String] = []
+    func log(_ line: String) {
+        guard let debugLabel else { return }
+        touchLog.append(line)
+        if touchLog.count > 8 { touchLog.removeFirst() }
+        debugLabel.accessibilityLabel = touchLog.joined(separator: " | ")
+    }
+
     func dragEnded(_ pane: ChapterPane) {
-        debugLabel?.accessibilityLabel = pane.lastDrag + (pane.scrollAreaLags ? " LAG" : "")
+        log(pane.lastDrag + (pane.scrollAreaLags ? " LAG" : "") + (pane === current ? "" : " NOT CURRENT"))
+    }
+
+    @objc private func touchSeen(_ g: UIPanGestureRecognizer) {
+        if g.state == .began {
+            let hit = view.hitTest(g.location(in: view), with: nil)
+            log("touch on \(hit.map { String(describing: type(of: $0)) } ?? "nothing") cur=\(current?.chapter ?? -1) ready=\(current?.isReady ?? false) trans=\(transitioning) fr=\(current.map { "\(Int($0.view.frame.minX))" } ?? "-") a=\(current.map { "\($0.view.alpha)" } ?? "-")")
+        }
     }
 
     func paneSettled(_ pane: ChapterPane) {
@@ -719,11 +756,11 @@ final class ReaderController: UIViewController {
         let m = model
         // No running header on a chapter's opening page, which already shows its title.
         headerLabel.text = m.chapterTitle
-        headerLabel.textColor = m.screen == 0 && m.screens > 1 ? .clear : m.theme.secondary
+        headerLabel.textColor = m.screen == 0 ? .clear : m.theme.secondary
         let left = m.pagesLeftInChapter
         footerLeft.text = "\(m.currentPage) of \(m.totalPages)"
         let mins = m.minutesLeftInChapter
-        footerRight.text = left == 0 ? "Last page in chapter" : (mins < 1 ? "\(left) page\(left == 1 ? "" : "s") left in chapter" : "\(Pace.format(minutes: mins)) left in chapter")
+        footerRight.text = m.screens <= 1 ? "" : left == 0 ? "Last page in chapter" : (mins < 1 ? "\(left) page\(left == 1 ? "" : "s") left in chapter" : "\(Pace.format(minutes: mins)) left in chapter")
     }
 
     // MARK: - Settings and size changes
@@ -953,4 +990,8 @@ enum Footnotes {
         let text = HTMLText.plainText(fromHTML: String(rest[..<end])).trimmingCharacters(in: .whitespacesAndNewlines)
         return text.isEmpty ? nil : String(text.prefix(3000))
     }
+}
+
+extension ReaderController: UIGestureRecognizerDelegate {
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 }

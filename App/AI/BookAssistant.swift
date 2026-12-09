@@ -303,7 +303,10 @@ final class AskSession {
                 }
             } catch is CancellationError {
             } catch {
-                self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                // Our own errors are written for people; anything else (system errors) gets a plain message.
+                self.error = (error as? AssistantError)?.errorDescription
+                    ?? ((error as? URLError)?.code == .notConnectedToInternet ? AssistantError.offline.errorDescription : nil)
+                    ?? "Couldn't get an answer just now. Try again in a moment."
             }
             working = false
             status = ""

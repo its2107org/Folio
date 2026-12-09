@@ -20,7 +20,8 @@ final class ReaderModel {
             controller?.settingsChanged(layoutChanged: layoutChanged, restyle: a != b)
         }
     }
-    var isDark = false { didSet { if isDark != oldValue { controller?.settingsChanged(layoutChanged: false, restyle: true) } } }
+    /// Whether the phone is in Dark Mode (read from the system, not from the reading screen, which forces its own look).
+    var isDark = UIScreen.main.traitCollection.userInterfaceStyle == .dark { didSet { if isDark != oldValue { controller?.settingsChanged(layoutChanged: false, restyle: true) } } }
     var theme: ReaderTheme { settings.theme(dark: isDark) }
 
     /// Days since you last read this book (0 if new), to offer a catch-up.

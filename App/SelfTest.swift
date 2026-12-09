@@ -194,6 +194,16 @@ enum SelfTest {
             try? await Task.sleep(for: .seconds(1.2))
         }
 
+        // The audiobook player, for checking by eye.
+        if let audio = library.books.first(where: { $0.isAudio && library.isAvailable($0.id) }) {
+            AppModel.shared.open(audio.id)
+            try? await Task.sleep(for: .seconds(2))
+            await stage("audiobook", hold: 2)
+            AudioPlayer.shared.pause()
+            AppModel.shared.listening = nil
+            try? await Task.sleep(for: .seconds(1.2))
+        }
+
         // Search across a whole book.
         if let (id, name) = ebookIDs.first, let p = library.publication(id) {
             let hits = BookSearch.search(bookID: id, publication: p, query: "the", limit: 400)

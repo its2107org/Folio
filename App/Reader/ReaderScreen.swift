@@ -10,7 +10,6 @@ struct ReaderRepresentable: UIViewControllerRepresentable {
 struct ReaderScreen: View {
     @State private var model: ReaderModel
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var colorScheme
     @State private var scrubPage: Double?
 
     private let catchUp: Bool
@@ -76,7 +75,6 @@ struct ReaderScreen: View {
         .persistentSystemOverlays(.hidden)
         .toolbar(.hidden, for: .navigationBar)
         .onAppear {
-            model.isDark = colorScheme == .dark
             ReaderModel.active = model
             Library.shared.markOpened(model.bookID)
             if !catchUp, model.daysAway >= 2, !SelfTest.isRunning {
@@ -95,7 +93,6 @@ struct ReaderScreen: View {
                 }
             }
         }
-        .onChange(of: colorScheme) { _, new in model.isDark = new == .dark }
         .sheet(isPresented: $model.showAppearance) {
             AppearanceSheet(model: model)
                 .presentationDetents([.height(500), .large])
@@ -111,12 +108,15 @@ struct ReaderScreen: View {
         .sheet(isPresented: $model.showAsk) {
             AskSheet(model: model, context: model.askContext ?? AskContext(term: "", mode: .recap))
                 .presentationDetents([.medium, .large])
+                .presentationBackground(model.theme.bg)
         }
         .sheet(item: $model.footnote) { note in
             FootnoteSheet(model: model, note: note)
                 .presentationDetents([.fraction(0.32), .medium, .large])
+                .presentationBackground(model.theme.bg)
         }
-        .preferredColorScheme(theme.isDark ? .dark : nil)
+        // Always say which look we want: nil wouldn't undo an earlier dark choice, leaving dark controls on a light page.
+        .preferredColorScheme(theme.isDark ? .dark : .light)
     }
 
     /// Fades the page out behind the controls, so they sit on a clean background instead of over text.
