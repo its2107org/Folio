@@ -16,7 +16,7 @@ final class Paginator {
     func start() {
         guard let controller else { return }
         let pane = ChapterPane(owner: controller)
-        pane.view.frame = controller.view.bounds
+        pane.view.frame = CGRect(origin: .zero, size: controller.textArea.size)
         pane.view.isUserInteractionEnabled = false
         pane.view.alpha = 1
         controller.view.insertSubview(pane.view, at: 0) // hidden behind the page you're reading

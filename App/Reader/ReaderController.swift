@@ -303,7 +303,9 @@ final class ReaderController: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        container.frame = view.bounds
+        // The pages live in a band between the chapter name and the page number, so text can never run under either.
+        container.frame = textArea
+        for p in panes where p.view.frame.size != container.bounds.size { p.view.frame.size = container.bounds.size }
         warmthView.frame = view.bounds
         dimView.frame = view.bounds
         let safe = view.safeAreaInsets
@@ -357,6 +359,14 @@ final class ReaderController: UIViewController {
 
     // MARK: - Layout numbers
 
+    /// Where the text goes: below the chapter name, above the page number.
+    var textArea: CGRect {
+        let safe = view.safeAreaInsets
+        let top = max(safe.top - 8, 14) + 16 + 8
+        let bottom = max(safe.bottom, 12) + 20 + 10
+        return CGRect(x: 0, y: top, width: view.bounds.width, height: max(100, view.bounds.height - top - bottom))
+    }
+
     var horizontalMargin: CGFloat {
         let base: CGFloat = traitCollection.horizontalSizeClass == .regular ? 44 : 22
         var m = base * model.settings.margin
@@ -375,12 +385,11 @@ final class ReaderController: UIViewController {
     func stylePayload() -> [String: Any] {
         let s = model.settings
         let t = model.theme
-        let safe = view.safeAreaInsets
         let font = ReaderFont.named(s.fontID)
         return [
             "margin": Double(horizontalMargin),
-            "top": Double(max(safe.top - 8, 14) + 26),
-            "bottom": Double(max(safe.bottom, 12) + 40),
+            "top": 4.0,
+            "bottom": 0.0,
             "columns": columns,
             "size": s.fontSize,
             "line": s.lineSpacing,
@@ -402,7 +411,7 @@ final class ReaderController: UIViewController {
     }
 
     var currentLayoutKey: String {
-        model.settings.layoutKey(width: view.bounds.width, height: view.bounds.height) + "|\(columns)|\(Int(view.safeAreaInsets.top))"
+        model.settings.layoutKey(width: view.bounds.width, height: view.bounds.height) + "|\(columns)|\(Int(textArea.height))"
     }
 
     private func positionPanes() {
