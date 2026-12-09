@@ -13,7 +13,8 @@
   }
 
   function css(s) {
-    const m = s.margin, top = s.top, bottom = s.bottom, cols = s.columns, gap = 2 * m;
+    const m = s.margin, top = s.top, bottom = s.bottom, cols = s.columns;
+    const W = Math.round(window.innerWidth || layoutW || 400), H = Math.round(window.innerHeight || 600);
     const font = s.font ? `font-family: ${s.font} !important;` : '';
     const line = s.publisher ? '' : `line-height: ${s.line} !important;`;
     const align = s.justify ? 'justify' : 'start';
@@ -32,9 +33,21 @@
 @font-face { font-family: 'Atkinson Hyperlegible Next'; src: url('folio-app://fonts/AtkinsonHyperlegibleNext-Italic.ttf'); font-style: italic; font-weight: 200 800; }
 :root:root:root {
   -webkit-locale: "${s.lang || 'en'}";
+  /* The page engine, as Readium and foliate-js do it: the root element is the column box, sized in exact
+     pixels to the text area, so the book's own CSS (and viewport quirks) can't change how pages are cut. */
   margin: 0 !important; padding: 0 !important;
-  height: 100vh !important; max-height: none !important;
-  width: 100vw !important; max-width: none !important;
+  width: ${W}px !important; min-width: 0 !important; max-width: none !important;
+  height: ${H}px !important; min-height: 0 !important; max-height: none !important;
+  box-sizing: border-box !important;
+  columns: auto !important;
+  column-count: ${cols} !important;
+  column-width: auto !important;
+  column-gap: 0 !important;
+  column-fill: auto !important;
+  column-rule: none !important;
+  overflow: visible !important;
+  position: static !important; display: block !important; float: none !important; transform: none !important;
+  zoom: 1 !important;
   background: ${s.bg} !important;
   -webkit-text-size-adjust: none !important;
   font-size: ${s.size}px !important;
@@ -48,21 +61,16 @@
   margin: 0 !important;
   padding: ${top}px ${m}px ${bottom}px ${m}px !important;
   box-sizing: border-box !important;
-  height: 100vh !important; max-height: none !important;
-  width: 100vw !important; max-width: none !important; min-width: 0 !important;
+  width: auto !important; min-width: 0 !important; max-width: none !important;
+  height: auto !important; min-height: 0 !important; max-height: none !important;
+  columns: auto !important; column-count: auto !important; column-width: auto !important;
+  overflow: visible !important;
   overflow-anchor: none !important;
-  column-count: ${cols} !important;
-  column-gap: ${gap}px !important;
-  column-fill: auto !important;
-  column-rule: none !important;
+  position: static !important;
+  display: block !important; float: none !important; transform: none !important; zoom: 1 !important;
   background: transparent !important;
   color: ${s.fg} !important;
   font-size: 1rem !important;
-  overflow: visible !important;
-  position: static !important;
-  display: block !important; float: none !important; transform: none !important;
-  min-height: 0 !important; columns: auto !important; column-count: ${cols} !important; column-width: auto !important;
-  -webkit-column-break-inside: auto; zoom: 1 !important;
   font-kerning: normal;
   font-variant-ligatures: common-ligatures;
   font-optical-sizing: auto;
@@ -91,7 +99,7 @@ h1, h2, h3, h4, h5, h6 { text-wrap: balance; break-after: avoid; line-height: 1.
 a, a * { color: ${s.link} !important; text-decoration: none !important; }
 img, svg, video, canvas {
   max-width: 100% !important;
-  max-height: calc(100vh - ${top + bottom + 8}px) !important;
+  max-height: ${H - top - bottom - 8}px !important;
   object-fit: contain;
   break-inside: avoid;
   ${s.dark ? 'filter: brightness(0.82) contrast(1.05);' : ''}
@@ -306,7 +314,6 @@ mark.folio-find { background: ${s.find} !important; color: inherit !important; b
   function overflowsPage() {
     const s = settings || { bottom: 40 };
     const limit = window.innerHeight - s.bottom + 3;
-    if (document.body.scrollHeight > window.innerHeight + 3) return true;
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     let n, count = 0;
     while ((n = walker.nextNode())) {
@@ -342,7 +349,6 @@ mark.folio-find { background: ${s.find} !important; color: inherit !important; b
   let fixLevel = 0;
   function settle() {
     const root = document.documentElement;
-    root.style.removeProperty('min-width');
     fixCentring();
     if (overflowsPage()) {
       root.classList.add('folio-flat');
@@ -360,7 +366,6 @@ mark.folio-find { background: ${s.find} !important; color: inherit !important; b
       }
     }
     const n = screens();
-    root.style.setProperty('min-width', (n * window.innerWidth) + 'px', 'important');
     watchGrowth(n);
     return { screens: n, width: window.innerWidth, height: window.innerHeight, fix: fixLevel, overflow: overflowsPage(), hyphens: hyphenCheck() };
   }
@@ -374,7 +379,6 @@ mark.folio-find { background: ${s.find} !important; color: inherit !important; b
       const now = screens();
       if (now > known) {
         known = now;
-        document.documentElement.style.setProperty('min-width', (now * window.innerWidth) + 'px', 'important');
         post({ type: 'reflow', screens: now });
       }
     };

@@ -98,7 +98,7 @@ enum BookWeb {
         controller.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
         // The viewport must match the screen exactly for pages to line up.
         let viewport = """
-        (function(){var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';(document.head||document.documentElement).appendChild(m);}m.content='width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no';})();
+        (function(){var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';(document.head||document.documentElement).appendChild(m);}m.content='width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, shrink-to-fit=no';})();
         """
         controller.addUserScript(WKUserScript(source: viewport, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: world))
         controller.add(handler, contentWorld: world, name: "folio")
