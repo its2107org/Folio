@@ -282,7 +282,13 @@ final class ReaderController: UIViewController {
 
     var horizontalMargin: CGFloat {
         let base: CGFloat = traitCollection.horizontalSizeClass == .regular ? 44 : 22
-        return (base * model.settings.margin).rounded()
+        var m = base * model.settings.margin
+        // Keep lines to a comfortable length (about 70 letters) on big screens.
+        let longest = CGFloat(model.settings.fontSize) * CGFloat(40 - 6 * model.settings.margin)
+        let cols = CGFloat(columns)
+        let width = view.bounds.width
+        if width > 0 { m = max(m, (width - cols * longest) / (2 * cols)) }
+        return m.rounded()
     }
 
     var columns: Int {
@@ -343,8 +349,9 @@ final class ReaderController: UIViewController {
         var chapter = state.locator.chapter
         if model.publication.spine[safe: chapter] == nil { chapter = model.readingOrder.first ?? 0 }
         if state.updatedAt == .distantPast {
-            // First time: skip a cover-only first page if the book starts with one.
-            chapter = model.readingOrder.first ?? 0
+            // First time: skip a cover-only first page (the library already shows the cover).
+            let start = model.readingOrder.prefix(3).first { (model.publication.spine[safe: $0]?.words ?? 0) >= 20 }
+            chapter = start ?? model.readingOrder.first ?? 0
         }
         let target: PaneTarget = state.locator.anchor.map { .anchor($0, fallback: state.locator.progression) } ?? .progression(state.locator.progression)
         load(chapter: chapter, into: current, target: target) { [weak self] in

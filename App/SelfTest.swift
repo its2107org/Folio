@@ -88,6 +88,9 @@ enum SelfTest {
                 if let html = try? String(contentsOf: Store.contentDir(record.id).appendingPathComponent(p.spine[main].href), encoding: .utf8) {
                     entry["firstHTML"] = String(html.prefix(700))
                 }
+                if let html = try? String(contentsOf: Store.contentDir(record.id).appendingPathComponent(p.spine[0].href), encoding: .utf8) {
+                    entry["coverHTML"] = String(html.suffix(900))
+                }
                 entry["spineSample"] = p.spine.prefix(4).map { "\($0.href) \($0.words)w" }
                 if record.totalWords < 2000 { fail("\(file.lastPathComponent): only \(record.totalWords) words found") }
                 if p.spine.count < 2 { fail("\(file.lastPathComponent): only \(p.spine.count) chapter") }

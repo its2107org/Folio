@@ -72,7 +72,7 @@ html body p { text-align: ${align}; }
 p, li, blockquote, dd { hyphens: ${hy}; -webkit-hyphens: ${hy}; text-wrap: pretty; widows: 2; orphans: 2; overflow-wrap: break-word; }
 h1, h2, h3, h4, h5, h6 { text-wrap: balance; break-after: avoid; line-height: 1.25 !important; hyphens: manual; -webkit-hyphens: manual; }
 a, a * { color: ${s.link} !important; text-decoration: none !important; }
-img, svg, video, canvas, image {
+img, svg, video, canvas {
   max-width: 100% !important;
   max-height: calc(100vh - ${top + bottom + 8}px) !important;
   object-fit: contain;
@@ -80,7 +80,7 @@ img, svg, video, canvas, image {
   ${s.dark ? 'filter: brightness(0.82) contrast(1.05);' : ''}
 }
 img { height: auto !important; }
-svg { height: auto; }
+svg { height: auto; display: block; margin-left: auto; margin-right: auto; }
 table { max-width: 100% !important; break-inside: auto; }
 pre { white-space: pre-wrap !important; }
 figure, blockquote, pre, table, tr { max-width: 100% !important; }
