@@ -423,7 +423,7 @@ mark.folio-find { background: ${s.find} !important; color: inherit !important; b
     layoutProblems() {
       const st = settings || { top: 40, bottom: 40 };
       const w = window.innerWidth, h = window.innerHeight;
-      const bottomLimit = h - st.bottom + 3, topLimit = Math.max(0, st.top - 40);
+      const bottomLimit = h - st.bottom + 3, topLimit = -6;
       const sx = window.scrollX;
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       let n, bad = 0, lines = 0; const samples = [];
@@ -432,6 +432,7 @@ mark.folio-find { background: ${s.find} !important; color: inherit !important; b
         const r = document.createRange(); r.selectNodeContents(n);
         for (const rect of r.getClientRects()) {
           if (rect.height <= 0 || rect.width <= 0) continue;
+          if (rect.right + sx <= 0 || rect.bottom <= 0 && rect.top < -h) continue; // deliberately hidden off-screen (e.g. a title shown as a picture)
           lines++;
           const left = rect.left + sx, right = rect.right + sx;
           const page = Math.floor((left + 1) / w);
