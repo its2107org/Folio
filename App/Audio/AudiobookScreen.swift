@@ -33,7 +33,12 @@ struct AudiobookScreen: View {
 
             VStack(spacing: 4) {
                 Text(record.title).font(.title3.weight(.semibold)).multilineTextAlignment(.center).lineLimit(2)
-                Text(player.chapterTitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                // The chapter name, unless it just repeats the book's name (single-file audiobooks); then the author.
+                let chapter = player.chapterTitle
+                let sub = chapter.isEmpty || chapter.caseInsensitiveCompare(record.title) == .orderedSame || Importer.cleanTitle(chapter) == record.title ? record.author : chapter
+                if !sub.isEmpty {
+                    Text(sub).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                }
             }
             .padding(.horizontal, 24)
 
