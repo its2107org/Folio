@@ -1,0 +1,274 @@
+import Foundation
+import UIKit
+import Observation
+
+/// Keeps your books, places and highlights the same on iPhone and iPad, through a folder in iCloud Drive.
+/// Each device writes only its own small status file, so they never clash; book files are shared once.
+@MainActor
+@Observable
+final class SyncEngine {
+    static let shared = SyncEngine()
+
+    private(set) var folderName: String?
+    private(set) var lastSynced: Date?
+    private(set) var status = ""
+    private(set) var otherDevices: [String] = []
+    var isOn: Bool { folderURL != nil }
+
+    @ObservationIgnored private var folderURL: URL?
+    @ObservationIgnored private var pushTask: Task<Void, Never>?
+    @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var pulling = false
+    @ObservationIgnored private let io = DispatchQueue(label: "folio.sync", qos: .utility)
+
+    private let bookmarkKey = "syncFolderBookmark"
+
+    static var deviceID: String {
+        if let id = UserDefaults.standard.string(forKey: "deviceID") { return id }
+        let id = UUID().uuidString
+        UserDefaults.standard.set(id, forKey: "deviceID")
+        return id
+    }
+
+    private init() {}
+
+    // MARK: - Setting up
+
+    func start() {
+        guard folderURL == nil, let data = UserDefaults.standard.data(forKey: bookmarkKey) else { return }
+        var stale = false
+        guard let url = try? URL(resolvingBookmarkData: data, bookmarkDataIsStale: &stale) else {
+            status = "Can't find the sync folder. Choose it again in Settings."
+            return
+        }
+        _ = url.startAccessingSecurityScopedResource()
+        if stale, let fresh = try? url.bookmarkData() { UserDefaults.standard.set(fresh, forKey: bookmarkKey) }
+        folderURL = url
+        folderName = url.lastPathComponent
+        startTimer()
+        Task { await syncNow() }
+    }
+
+    func choose(folder url: URL) async {
+        _ = url.startAccessingSecurityScopedResource()
+        guard let bookmark = try? url.bookmarkData() else {
+            status = "Couldn't use that folder. Try another one in iCloud Drive."
+            return
+        }
+        UserDefaults.standard.set(bookmark, forKey: bookmarkKey)
+        folderURL?.stopAccessingSecurityScopedResource()
+        folderURL = url
+        folderName = url.lastPathComponent
+        startTimer()
+        uploadBooks(Library.shared.books)
+        await syncNow()
+    }
+
+    func turnOff() {
+        folderURL?.stopAccessingSecurityScopedResource()
+        folderURL = nil
+        folderName = nil
+        UserDefaults.standard.removeObject(forKey: bookmarkKey)
+        timer?.invalidate()
+        status = ""
+    }
+
+    private func startTimer() {
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: 25, repeats: true) { _ in
+            Task { @MainActor in
+                if UIApplication.shared.applicationState == .active { await SyncEngine.shared.syncNow() }
+            }
+        }
+    }
+
+    // MARK: - Paths
+
+    private var booksFolder: URL? { folderURL?.appendingPathComponent("Books", isDirectory: true) }
+    private var devicesFolder: URL? { folderURL?.appendingPathComponent("Devices", isDirectory: true) }
+
+    // MARK: - Sending
+
+    func stateChanged() {
+        guard isOn else { return }
+        pushTask?.cancel()
+        pushTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            await self?.push()
+        }
+    }
+
+    func pushNow() async { await push() }
+
+    private func push() async {
+        guard let devices = devicesFolder else { return }
+        let snapshot = Library.shared.snapshot
+        let file = DeviceFile(deviceID: Self.deviceID, deviceName: UIDevice.current.model, savedAt: .now, library: snapshot)
+        guard let data = try? JSONEncoder.folio.encode(file) else { return }
+        let url = devices.appendingPathComponent("\(Self.deviceID).json")
+        await run {
+            try? FileManager.default.createDirectory(at: devices, withIntermediateDirectories: true)
+            Coordinated.write(data, to: url)
+        }
+    }
+
+    func uploadBooks(_ records: [BookRecord]) {
+        guard let books = booksFolder else { return }
+        let items = records.map { ($0, Store.originalURL($0.id, ext: $0.originalExtension)) }
+        io.async {
+            try? FileManager.default.createDirectory(at: books, withIntermediateDirectories: true)
+            for (record, local) in items {
+                let target = books.appendingPathComponent(record.syncFileName)
+                guard FileManager.default.fileExists(atPath: local.path),
+                      !FileManager.default.fileExists(atPath: target.path),
+                      !FileManager.default.fileExists(atPath: books.appendingPathComponent(".\(record.syncFileName).icloud").path) else { continue }
+                Coordinated.copy(from: local, to: target)
+            }
+        }
+    }
+
+    func bookDeleted(_ record: BookRecord) {
+        if let books = booksFolder {
+            let target = books.appendingPathComponent(record.syncFileName)
+            io.async { Coordinated.delete(target) }
+        }
+        stateChanged()
+    }
+
+    // MARK: - Receiving
+
+    func syncNow() async {
+        guard isOn, !pulling, let devices = devicesFolder, let books = booksFolder, let root = folderURL else { return }
+        pulling = true
+        defer { pulling = false }
+        status = "Syncing…"
+
+        // 1. What the other devices know.
+        let me = Self.deviceID
+        let files: [DeviceFile] = await run {
+            try? FileManager.default.createDirectory(at: devices, withIntermediateDirectories: true)
+            try? FileManager.default.createDirectory(at: books, withIntermediateDirectories: true)
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: devices.path)) ?? []
+            var out: [DeviceFile] = []
+            for name in names {
+                let real = Coordinated.realName(name)
+                guard real.hasSuffix(".json"), !real.hasPrefix(me) else { continue }
+                let url = devices.appendingPathComponent(real)
+                if let data = Coordinated.read(url), let f = try? JSONDecoder.folio.decode(DeviceFile.self, from: data) { out.append(f) }
+            }
+            return out
+        }
+        for f in files { Library.shared.merge(f.library) }
+        otherDevices = files.map(\.deviceName)
+
+        // 2. Fetch any books this device doesn't have yet.
+        let missing = Library.shared.books.filter { !Library.shared.isAvailable($0.id) && !Library.shared.downloading.contains($0.id) }
+        for record in missing {
+            Library.shared.downloading.insert(record.id)
+            status = "Getting “\(record.title)”…"
+            let source = books.appendingPathComponent(record.syncFileName)
+            let local: URL? = await run { Coordinated.copyToTemp(source) }
+            if let local {
+                let imported = await Library.shared.importFiles([local], removeSource: true)
+                if imported.isEmpty { /* stays listed; will retry */ }
+            }
+            Library.shared.downloading.remove(record.id)
+        }
+
+        // 3. Books dropped straight into the folder (for example from a Mac).
+        let dropped: [URL] = await run {
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+            return names.map(Coordinated.realName).filter { name in
+                Importer.canImport(URL(fileURLWithPath: name))
+            }.map { root.appendingPathComponent($0) }
+        }
+        for url in dropped {
+            status = "Adding \(url.lastPathComponent)…"
+            let temp: URL? = await run { Coordinated.copyToTemp(url) }
+            guard let temp else { continue }
+            let added = await Library.shared.importFiles([temp], removeSource: true)
+            if let record = added.first {
+                // Tidy it into the Books folder under its stable name.
+                let target = books.appendingPathComponent(record.syncFileName)
+                await run { Coordinated.move(url, to: target) }
+            }
+        }
+
+        await push()
+        lastSynced = .now
+        status = ""
+    }
+
+    private func run<T>(_ work: @escaping () -> T) async -> T {
+        await withCheckedContinuation { cont in io.async { cont.resume(returning: work()) } }
+    }
+}
+
+struct DeviceFile: Codable {
+    var deviceID: String
+    var deviceName: String
+    var savedAt: Date
+    var library: Library.Saved
+}
+
+/// File access that plays nicely with iCloud Drive (waits for downloads, avoids clashing writes).
+enum Coordinated {
+    /// iCloud sometimes shows files that haven't downloaded as ".name.icloud".
+    static func realName(_ name: String) -> String {
+        if name.hasPrefix("."), name.hasSuffix(".icloud") { return String(name.dropFirst().dropLast(7)) }
+        return name
+    }
+
+    static func read(_ url: URL) -> Data? {
+        try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+        var result: Data?
+        var error: NSError?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { u in
+            result = try? Data(contentsOf: u)
+        }
+        return result
+    }
+
+    static func write(_ data: Data, to url: URL) {
+        var error: NSError?
+        NSFileCoordinator().coordinate(writingItemAt: url, options: .forReplacing, error: &error) { u in
+            try? data.write(to: u, options: .atomic)
+        }
+    }
+
+    static func copy(from local: URL, to target: URL) {
+        var error: NSError?
+        NSFileCoordinator().coordinate(writingItemAt: target, options: .forReplacing, error: &error) { u in
+            try? FileManager.default.copyItem(at: local, to: u)
+        }
+    }
+
+    static func copyToTemp(_ url: URL) -> URL? {
+        try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dest = dir.appendingPathComponent(url.lastPathComponent)
+        var ok = false
+        var error: NSError?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { u in
+            ok = (try? FileManager.default.copyItem(at: u, to: dest)) != nil
+        }
+        return ok ? dest : nil
+    }
+
+    static func move(_ from: URL, to: URL) {
+        var error: NSError?
+        NSFileCoordinator().coordinate(writingItemAt: from, options: .forMoving, writingItemAt: to, options: .forReplacing, error: &error) { a, b in
+            if FileManager.default.fileExists(atPath: b.path) { try? FileManager.default.removeItem(at: a) }
+            else { try? FileManager.default.moveItem(at: a, to: b) }
+        }
+    }
+
+    static func delete(_ url: URL) {
+        var error: NSError?
+        NSFileCoordinator().coordinate(writingItemAt: url, options: .forDeleting, error: &error) { u in
+            try? FileManager.default.removeItem(at: u)
+        }
+    }
+}

@@ -1,0 +1,382 @@
+// Folio's page engine. Runs in its own isolated script world inside each chapter.
+(function () {
+  if (window.folio) return;
+  const post = (msg) => { try { window.webkit.messageHandlers.folio.postMessage(msg); } catch (e) {} };
+  const OPS = 'http://www.idpf.org/2007/ops';
+  let settings = null;
+  let styleEl = null;
+  let layoutW = 0;
+
+  function epubType(el) {
+    if (!el || !el.getAttribute) return '';
+    return (el.getAttributeNS && el.getAttributeNS(OPS, 'type')) || el.getAttribute('epub:type') || el.getAttribute('role') || '';
+  }
+
+  function css(s) {
+    const m = s.margin, top = s.top, bottom = s.bottom, cols = s.columns, gap = 2 * m;
+    const font = s.font ? `font-family: ${s.font} !important;` : '';
+    const line = s.publisher ? '' : `line-height: ${s.line} !important;`;
+    const align = s.justify ? 'justify' : 'start';
+    const hy = s.hyphenate ? 'auto' : 'manual';
+    const stroke = s.bold ? '-webkit-text-stroke: 0.35px currentColor;' : '';
+    return `
+@font-face { font-family: 'Literata'; src: url('folio-app://fonts/Literata.ttf'); font-style: normal; font-weight: 200 900; }
+@font-face { font-family: 'Literata'; src: url('folio-app://fonts/Literata-Italic.ttf'); font-style: italic; font-weight: 200 900; }
+@font-face { font-family: 'EB Garamond'; src: url('folio-app://fonts/EBGaramond.ttf'); font-style: normal; font-weight: 400 800; }
+@font-face { font-family: 'EB Garamond'; src: url('folio-app://fonts/EBGaramond-Italic.ttf'); font-style: italic; font-weight: 400 800; }
+@font-face { font-family: 'Source Serif 4'; src: url('folio-app://fonts/SourceSerif4.ttf'); font-style: normal; font-weight: 200 900; }
+@font-face { font-family: 'Source Serif 4'; src: url('folio-app://fonts/SourceSerif4-Italic.ttf'); font-style: italic; font-weight: 200 900; }
+@font-face { font-family: 'Newsreader'; src: url('folio-app://fonts/Newsreader.ttf'); font-style: normal; font-weight: 200 800; }
+@font-face { font-family: 'Newsreader'; src: url('folio-app://fonts/Newsreader-Italic.ttf'); font-style: italic; font-weight: 200 800; }
+@font-face { font-family: 'Atkinson Hyperlegible Next'; src: url('folio-app://fonts/AtkinsonHyperlegibleNext.ttf'); font-style: normal; font-weight: 200 800; }
+@font-face { font-family: 'Atkinson Hyperlegible Next'; src: url('folio-app://fonts/AtkinsonHyperlegibleNext-Italic.ttf'); font-style: italic; font-weight: 200 800; }
+html {
+  margin: 0 !important; padding: 0 !important;
+  height: 100vh !important; max-height: none !important;
+  width: 100vw !important; max-width: none !important;
+  background: ${s.bg} !important;
+  -webkit-text-size-adjust: none !important;
+  font-size: ${s.size}px !important;
+  writing-mode: horizontal-tb !important;
+  -webkit-user-select: text;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+body {
+  margin: 0 !important;
+  padding: ${top}px ${m}px ${bottom}px ${m}px !important;
+  box-sizing: border-box !important;
+  height: 100vh !important; max-height: none !important;
+  width: 100vw !important; max-width: none !important; min-width: 0 !important;
+  column-count: ${cols} !important;
+  column-gap: ${gap}px !important;
+  column-fill: auto !important;
+  column-rule: none !important;
+  background: transparent !important;
+  color: ${s.fg} !important;
+  font-size: 1rem !important;
+  overflow: visible !important;
+  position: static !important;
+  font-kerning: normal;
+  font-variant-ligatures: common-ligatures;
+  font-optical-sizing: auto;
+  text-rendering: optimizeLegibility;
+  hanging-punctuation: first last;
+  ${stroke}
+}
+body * { color: inherit !important; background-color: transparent !important; border-color: ${s.secondary} !important; }
+body, p, div, li, blockquote, dd, dt, td, th, span, a, em, i, b, strong, cite, small, sup, sub, h1, h2, h3, h4, h5, h6, section, article, aside, figcaption, label { ${font} }
+code, pre, kbd, samp, tt, code *, pre * { font-family: ui-monospace, Menlo, monospace !important; }
+p, li, blockquote, dd, dt, div, td { ${line} }
+html body p { text-align: ${align}; }
+p, li, blockquote, dd { hyphens: ${hy}; -webkit-hyphens: ${hy}; text-wrap: pretty; widows: 2; orphans: 2; overflow-wrap: break-word; }
+h1, h2, h3, h4, h5, h6 { text-wrap: balance; break-after: avoid; line-height: 1.25 !important; hyphens: manual; -webkit-hyphens: manual; }
+a, a * { color: ${s.link} !important; text-decoration: none !important; }
+img, svg, video, canvas, image {
+  max-width: 100% !important;
+  max-height: calc(100vh - ${top + bottom + 8}px) !important;
+  object-fit: contain;
+  break-inside: avoid;
+  ${s.dark ? 'filter: brightness(0.82) contrast(1.05);' : ''}
+}
+img { height: auto !important; }
+svg { height: auto; }
+table { max-width: 100% !important; break-inside: auto; }
+pre { white-space: pre-wrap !important; }
+figure, blockquote, pre, table, tr { max-width: 100% !important; }
+figure { break-inside: avoid; }
+::selection { background: ${s.selection}; }
+mark.folio-hl { background: ${s.hlYellow} !important; color: inherit !important; border-radius: 2px; }
+mark.folio-hl.green { background: ${s.hlGreen} !important; }
+mark.folio-hl.blue { background: ${s.hlBlue} !important; }
+mark.folio-hl.pink { background: ${s.hlPink} !important; }
+mark.folio-find { background: ${s.find} !important; color: inherit !important; border-radius: 2px; transition: background 1.2s ease; }
+*[style*="position: fixed"], *[style*="position:fixed"] { position: static !important; }
+`;
+  }
+
+  function applyStyle(s) {
+    settings = s;
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = 'folio-style';
+    }
+    styleEl.textContent = css(s);
+    // Last in <head> wins over the book's own styles.
+    (document.head || document.documentElement).appendChild(styleEl);
+    if (!document.documentElement.getAttribute('lang') && s.lang) document.documentElement.setAttribute('lang', s.lang);
+    if (s.publisher) {
+      // Keep the book's own typeface, but still our colours and pagination.
+    }
+  }
+
+  function screens() {
+    const w = window.innerWidth || layoutW || 1;
+    const sw = Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0);
+    return Math.max(1, Math.ceil((sw - 2) / w));
+  }
+
+  // A place in the text, as "path:offset", e.g. "4/1/0:120".
+  function pathOf(node) {
+    const parts = [];
+    let n = node;
+    while (n && n !== document.body) {
+      const p = n.parentNode;
+      if (!p) return null;
+      parts.unshift(Array.prototype.indexOf.call(p.childNodes, n));
+      n = p;
+    }
+    return n === document.body ? parts.join('/') : null;
+  }
+
+  function nodeAt(path) {
+    let n = document.body;
+    if (!path) return n;
+    for (const i of path.split('/')) {
+      const k = parseInt(i, 10);
+      if (!n || !n.childNodes || isNaN(k) || k >= n.childNodes.length) return null;
+      n = n.childNodes[k];
+    }
+    return n;
+  }
+
+  function anchorAt(x, y) {
+    const r = document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
+    if (!r) return null;
+    const p = pathOf(r.startContainer);
+    return p === null ? null : p + ':' + r.startOffset;
+  }
+
+  function currentAnchor() {
+    const s = settings || { margin: 20, top: 40 };
+    const xs = [s.margin + 4, s.margin + 30, window.innerWidth / 4];
+    const ys = [s.top + 6, s.top + 30, s.top + 70, window.innerHeight / 3, window.innerHeight / 2];
+    for (const y of ys) for (const x of xs) {
+      const a = anchorAt(x, y);
+      if (a) return a;
+    }
+    return null;
+  }
+
+  function rangeFor(anchor) {
+    if (!anchor) return null;
+    const i = anchor.lastIndexOf(':');
+    const node = nodeAt(anchor.slice(0, i));
+    if (!node) return null;
+    const off = parseInt(anchor.slice(i + 1), 10) || 0;
+    const r = document.createRange();
+    try {
+      const max = node.nodeType === 3 ? node.length : node.childNodes.length;
+      r.setStart(node, Math.min(off, max));
+      r.collapse(true);
+    } catch (e) { return null; }
+    return r;
+  }
+
+  function screenOfRect(rect) {
+    const w = window.innerWidth;
+    const x = rect.left + window.scrollX + 1;
+    return Math.max(0, Math.min(screens() - 1, Math.floor(x / w)));
+  }
+
+  function screenForRange(r) {
+    if (!r) return null;
+    let rects = r.getClientRects();
+    if (!rects.length) {
+      const n = r.startContainer.nodeType === 1 ? (r.startContainer.childNodes[r.startOffset] || r.startContainer) : r.startContainer.parentElement;
+      if (n && n.getBoundingClientRect) return screenOfRect(n.getBoundingClientRect());
+      return null;
+    }
+    return screenOfRect(rects[0]);
+  }
+
+  function screenForElementId(id) {
+    const el = document.getElementById(id) || document.getElementsByName(id)[0];
+    if (!el) return null;
+    let rect = el.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) {
+      // Empty anchors: use the next thing with a size.
+      let n = el;
+      while (n && (rect.width === 0 && rect.height === 0)) {
+        n = n.nextElementSibling || (n.parentElement && n.parentElement.nextElementSibling);
+        if (!n) break;
+        rect = n.getBoundingClientRect();
+      }
+    }
+    return screenOfRect(rect);
+  }
+
+  function ready(cb) {
+    const go = () => {
+      const fontsReady = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
+      const imgs = Array.from(document.images).filter(i => !i.complete).map(i => new Promise(res => { i.onload = i.onerror = res; }));
+      Promise.race([Promise.all([fontsReady, ...imgs]), new Promise(res => setTimeout(res, 1500))]).then(() => {
+        requestAnimationFrame(() => requestAnimationFrame(cb));
+      });
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go, { once: true }); else go();
+  }
+
+  // Taps and links.
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest ? e.target.closest('a[href]') : null;
+    if (a) {
+      e.preventDefault();
+      e.stopPropagation();
+      const href = a.getAttribute('href');
+      const type = epubType(a);
+      let note = null;
+      const linkText = (a.textContent || '').trim();
+      const looksLikeNote = /noteref/.test(type) || (linkText.length <= 4 && (a.closest('sup') || /^\[?\*?[0-9ivx*†‡§]+\]?$/i.test(linkText)));
+      if (href && href.startsWith('#') && looksLikeNote) {
+        const target = document.getElementById(href.slice(1));
+        if (target) {
+          const holder = target.closest('aside, li, p, div, section') || target;
+          note = (holder.innerText || holder.textContent || '').trim().slice(0, 3000);
+        }
+      }
+      post({ type: 'link', href, note, looksLikeNote: !!looksLikeNote, external: /^(https?|mailto):/i.test(href || '') });
+      return;
+    }
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed) return;
+    post({ type: 'tap', x: e.clientX / window.innerWidth, y: e.clientY / window.innerHeight });
+  }, true);
+
+  document.addEventListener('selectionchange', () => {
+    const sel = window.getSelection();
+    post({ type: 'selection', active: !!(sel && !sel.isCollapsed && sel.toString().trim().length) });
+  });
+
+  function unwrapMarks(cls) {
+    document.querySelectorAll('mark.' + cls).forEach(m => {
+      const p = m.parentNode;
+      while (m.firstChild) p.insertBefore(m.firstChild, m);
+      p.removeChild(m);
+      p.normalize();
+    });
+  }
+
+  // Wraps a range in <mark> elements, one per text node it touches.
+  function markRange(range, cls, data) {
+    const walker = document.createTreeWalker(range.commonAncestorContainer.nodeType === 1 ? range.commonAncestorContainer : range.commonAncestorContainer.parentNode, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) { if (range.intersectsNode(walker.currentNode)) nodes.push(walker.currentNode); }
+    if (range.startContainer.nodeType === 3 && !nodes.includes(range.startContainer)) nodes.unshift(range.startContainer);
+    const marks = [];
+    nodes.forEach(n => {
+      let s = 0, e = n.length;
+      if (n === range.startContainer) s = range.startOffset;
+      if (n === range.endContainer) e = range.endOffset;
+      if (e <= s || !n.parentNode) return;
+      const r = document.createRange();
+      r.setStart(n, s); r.setEnd(n, e);
+      const m = document.createElement('mark');
+      m.className = cls;
+      if (data) m.dataset.id = data;
+      try { r.surroundContents(m); marks.push(m); } catch (err) {}
+    });
+    return marks;
+  }
+
+  window.folio = {
+    setup(s) {
+      layoutW = window.innerWidth;
+      applyStyle(s);
+      return new Promise(res => ready(() => res({ screens: screens(), width: window.innerWidth })));
+    },
+    relayout(s) {
+      applyStyle(s);
+      return new Promise(res => ready(() => res({ screens: screens() })));
+    },
+    screens,
+    currentAnchor,
+    anchorAtScreen(k) {
+      return currentAnchor();
+    },
+    screenForAnchor(a) { return screenForRange(rangeFor(a)); },
+    screenForId(id) { return screenForElementId(id); },
+    selection() {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+      const r = sel.getRangeAt(0);
+      const sp = pathOf(r.startContainer), ep = pathOf(r.endContainer);
+      const rect = r.getBoundingClientRect();
+      // Some words before and after, for context.
+      let before = '', after = '';
+      try {
+        const pre = document.createRange(); pre.setStart(document.body, 0); pre.setEnd(r.startContainer, r.startOffset);
+        before = pre.toString().slice(-400);
+        const post2 = document.createRange(); post2.setStart(r.endContainer, r.endOffset); post2.setEnd(document.body, document.body.childNodes.length);
+        after = post2.toString().slice(0, 400);
+      } catch (e) {}
+      return { text: sel.toString(), start: sp === null ? null : sp + ':' + r.startOffset, end: ep === null ? null : ep + ':' + r.endOffset,
+               x: rect.left, y: rect.top, w: rect.width, h: rect.height, before, after };
+    },
+    clearSelection() { const s = window.getSelection(); if (s) s.removeAllRanges(); },
+    highlights(list) {
+      unwrapMarks('folio-hl');
+      for (const h of list) {
+        const a = rangeFor(h.start), b = rangeFor(h.end);
+        if (!a || !b) continue;
+        const r = document.createRange();
+        try { r.setStart(a.startContainer, a.startOffset); r.setEnd(b.startContainer, b.startOffset); } catch (e) { continue; }
+        markRange(r, 'folio-hl ' + (h.colour || 'yellow'), h.id);
+      }
+      return true;
+    },
+    // Finds the n-th occurrence of some text (case-insensitive), marks it, and returns its screen.
+    find(query, nth) {
+      unwrapMarks('folio-find');
+      if (!query) return null;
+      const q = query.toLowerCase();
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      let count = 0;
+      while (walker.nextNode()) {
+        const n = walker.currentNode;
+        const t = n.data.toLowerCase();
+        let i = t.indexOf(q);
+        while (i >= 0) {
+          if (count === nth) {
+            const r = document.createRange();
+            r.setStart(n, i); r.setEnd(n, i + q.length);
+            const screen = screenForRange(r);
+            const marks = markRange(r, 'folio-find');
+            setTimeout(() => marks.forEach(m => { m.style.background = 'transparent'; }), 2200);
+            setTimeout(() => unwrapMarks('folio-find'), 3600);
+            return screen;
+          }
+          count++;
+          i = t.indexOf(q, i + q.length);
+        }
+      }
+      return null;
+    },
+    // The visible text on a screen (for "what's on this page").
+    textOfScreen(k) {
+      const w = window.innerWidth;
+      const left = k * w, right = left + w;
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      let out = '';
+      const r = document.createRange();
+      while (walker.nextNode()) {
+        const n = walker.currentNode;
+        if (!n.data.trim()) continue;
+        r.selectNodeContents(n);
+        const rects = r.getClientRects();
+        if (!rects.length) continue;
+        const x = rects[0].left + window.scrollX;
+        if (x >= left - 2 && x < right) out += n.data;
+        else if (x >= right) break;
+      }
+      return out.replace(/\s+/g, ' ').trim();
+    },
+    noteText(id) {
+      const el = document.getElementById(id);
+      if (!el) return null;
+      const holder = el.closest('aside, li, p, div, section') || el;
+      return (holder.innerText || holder.textContent || '').trim().slice(0, 3000);
+    }
+  };
+  post({ type: 'loaded' });
+})();

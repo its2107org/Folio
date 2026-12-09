@@ -1,0 +1,59 @@
+name: Check build and screenshots
+on:
+  push:
+    branches: ["**"]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    name: Build for the simulator, read real books and take screenshots
+    runs-on: macos-26
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - name: Select Xcode
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          echo "Using $X"
+          sudo xcode-select --switch "$X/Contents/Developer"
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Get test books
+        run: |
+          brew install --cask calibre >/dev/null 2>&1 || echo "::warning::Calibre didn't install; skipping old-style MOBI"
+          scripts/fetch-test-books.sh testbooks
+      - name: iPhone check
+        run: scripts/simulator-check.sh iPhone
+      - name: iPad check
+        run: scripts/simulator-check.sh iPad
+      - name: Publish screenshots to the screenshots branch
+        if: always()
+        run: |
+          set -e
+          [ -d shots ] || exit 0
+          git config user.name "folio-ci"
+          git config user.email "folio-ci@users.noreply.github.com"
+          rm -rf /tmp/shots && cp -R shots /tmp/shots
+          git checkout --orphan screenshots-tmp
+          git rm -rf --quiet . || true
+          git clean -fdxq
+          cp -R /tmp/shots/* .
+          git add -A
+          git commit -m "Screenshots for ${GITHUB_SHA::7}" --quiet
+          git push -f origin HEAD:screenshots
+      - name: Keep the build log
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: simulator-check
+          retention-days: 3
+          path: |
+            build.log

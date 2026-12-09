@@ -1,0 +1,170 @@
+name: Folio
+options:
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    # Replaced with the real Apple Team ID when building for TestFlight.
+    DEVELOPMENT_TEAM: FOLIODEV00
+    FOLIO_BUNDLE_ID: com.$(DEVELOPMENT_TEAM).folio
+    FOLIO_KEYCHAIN_GROUP: $(AppIdentifierPrefix)com.$(DEVELOPMENT_TEAM).folio.shared
+    # The wine app keeps its Claude key here; Folio can borrow it so there's nothing to paste.
+    FOLIO_DECANT_GROUP: $(AppIdentifierPrefix)com.$(DEVELOPMENT_TEAM).decant
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    CODE_SIGN_STYLE: Manual
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+
+targets:
+  Folio:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+      - path: Shared
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Folio
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: en-GB
+        ITSAppUsesNonExemptEncryption: false
+        LSApplicationCategoryType: public.app-category.books
+        FolioKeychainGroup: $(FOLIO_KEYCHAIN_GROUP)
+        FolioDecantGroup: $(FOLIO_DECANT_GROUP)
+        LSSupportsOpeningDocumentsInPlace: false
+        UIFileSharingEnabled: false
+        UIBackgroundModes:
+          - audio
+        UIAppFonts:
+          - Literata.ttf
+          - Literata-Italic.ttf
+          - EBGaramond.ttf
+          - EBGaramond-Italic.ttf
+          - SourceSerif4.ttf
+          - SourceSerif4-Italic.ttf
+          - Newsreader.ttf
+          - Newsreader-Italic.ttf
+          - AtkinsonHyperlegibleNext.ttf
+          - AtkinsonHyperlegibleNext-Italic.ttf
+        NSUserActivityTypes:
+          - folio.reading
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        CFBundleURLTypes:
+          - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
+            CFBundleURLSchemes:
+              - folio
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: EPUB book
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - org.idpf.epub-container
+              - org.idpf.epub-folder
+          - CFBundleTypeName: Kindle book
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
+            LSItemContentTypes:
+              - folio.kindle.mobi
+              - folio.kindle.azw3
+              - folio.kindle.azw
+          - CFBundleTypeName: Audiobook
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - folio.audiobook.m4b
+              - public.mpeg-4-audio
+              - public.mp3
+              - public.aac-audio
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: folio.kindle.mobi
+            UTTypeDescription: Kindle book (MOBI)
+            UTTypeConformsTo: [public.data, public.content]
+            UTTypeTagSpecification:
+              public.filename-extension: [mobi, prc]
+              public.mime-type: [application/x-mobipocket-ebook]
+          - UTTypeIdentifier: folio.kindle.azw3
+            UTTypeDescription: Kindle book (AZW3)
+            UTTypeConformsTo: [public.data, public.content]
+            UTTypeTagSpecification:
+              public.filename-extension: [azw3, kf8]
+              public.mime-type: [application/vnd.amazon.mobi8-ebook]
+          - UTTypeIdentifier: folio.kindle.azw
+            UTTypeDescription: Kindle book (AZW)
+            UTTypeConformsTo: [public.data, public.content]
+            UTTypeTagSpecification:
+              public.filename-extension: [azw]
+              public.mime-type: [application/vnd.amazon.ebook]
+          - UTTypeIdentifier: folio.audiobook.m4b
+            UTTypeDescription: Audiobook
+            UTTypeConformsTo: [public.audio, public.mpeg-4-audio]
+            UTTypeTagSpecification:
+              public.filename-extension: [m4b]
+    entitlements:
+      path: App/Folio.entitlements
+      properties:
+        keychain-access-groups:
+          - $(FOLIO_KEYCHAIN_GROUP)
+          - $(FOLIO_DECANT_GROUP)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(FOLIO_BUNDLE_ID)
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) FOLIO_APP
+    dependencies:
+      - target: FolioWidget
+        embed: true
+        codeSign: true
+
+  FolioWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widget
+      - path: Shared
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: Folio
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        FolioKeychainGroup: $(FOLIO_KEYCHAIN_GROUP)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Widget/FolioWidget.entitlements
+      properties:
+        keychain-access-groups:
+          - $(FOLIO_KEYCHAIN_GROUP)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(FOLIO_BUNDLE_ID).Widget
+        APPLICATION_EXTENSION_API_ONLY: YES
+
+schemes:
+  Folio:
+    build:
+      targets:
+        Folio: all
+    run:
+      config: Debug
+    archive:
+      config: Release

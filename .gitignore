@@ -22,3 +22,4 @@ AuthKey_*.p8
 *.provisionprofile
 *.xcarchive
 secrets/
+testbooks/

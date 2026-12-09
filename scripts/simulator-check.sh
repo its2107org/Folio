@@ -1,0 +1,85 @@
+#!/bin/bash
+# Builds Folio for the simulator, runs its built-in self-test on real books in every format,
+# and takes screenshots along the way. Usage: scripts/simulator-check.sh [iPhone|iPad]
+set -eo pipefail
+KIND=${1:-iPhone}
+
+UDID=$(xcrun simctl list devices available -j | KIND=$KIND python3 -c '
+import json,sys,os
+k=os.environ["KIND"]
+d=json.load(sys.stdin)["devices"]
+c=[x for r,l in d.items() if "iOS" in r for x in l if x["name"].startswith(k) and ("Pro" in x["name"]) and "Max" not in x["name"] and "13" not in x["name"]]
+if not c: c=[x for r,l in d.items() if "iOS" in r for x in l if x["name"].startswith(k)]
+c.sort(key=lambda x:x["name"])
+print(c[-1]["udid"])')
+echo "Using simulator $UDID"
+
+if [ ! -d build/Build/Products/Debug-iphonesimulator/Folio.app ]; then
+  xcodebuild -project Folio.xcodeproj -scheme Folio -configuration Debug -sdk iphonesimulator \
+    -destination "id=$UDID" -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+  grep -q "BUILD SUCCEEDED" build.log || { echo "::error::Build failed"; grep -E "error:" build.log | sort -u | head -80 | sed 's/^/::error::/'; exit 1; }
+fi
+
+APP=build/Build/Products/Debug-iphonesimulator/Folio.app
+BID=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$APP/Info.plist")
+
+xcrun simctl boot "$UDID" || true
+xcrun simctl bootstatus "$UDID" -b
+xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+xcrun simctl uninstall "$UDID" "$BID" 2>/dev/null || true
+xcrun simctl install "$UDID" "$APP"
+xcrun simctl ui "$UDID" appearance light
+SHOTS=shots/$KIND
+mkdir -p "$SHOTS"
+
+DATA=$(xcrun simctl get_app_container "$UDID" "$BID" data)
+mkdir -p "$DATA/Documents/SelfTest"
+cp testbooks/* "$DATA/Documents/SelfTest/"
+
+xcrun simctl launch --terminate-running-process "$UDID" "$BID" -FolioSelfTest
+LAST=""
+for i in $(seq 1 900); do
+  if [ -f "$DATA/Documents/selftest.json" ]; then
+    STAGE=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("stage",""))' "$DATA/Documents/selftest.json" 2>/dev/null || true)
+    if [ -n "$STAGE" ] && [ "$STAGE" != "$LAST" ]; then
+      LAST=$STAGE
+      echo "stage: $STAGE"
+      sleep 1
+      case "$STAGE" in starting|done) ;; *) xcrun simctl io "$UDID" screenshot "$SHOTS/$STAGE.png" >/dev/null 2>&1 || true ;; esac
+      [ "$STAGE" = "done" ] && break
+    fi
+  fi
+  if ! xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q "$BID"; then
+    echo "::error::Folio stopped unexpectedly during the self-test (stage: $LAST)"
+    CRASH=$(ls -t ~/Library/Logs/DiagnosticReports/Folio* 2>/dev/null | head -1)
+    [ -n "$CRASH" ] && head -c 6000 "$CRASH" | sed 's/^/::notice::/'
+    break
+  fi
+  sleep 0.5
+done
+
+if [ -f "$DATA/Documents/selftest.json" ]; then
+  cp "$DATA/Documents/selftest.json" "$SHOTS/selftest.json"
+  python3 - "$SHOTS/selftest.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+for b in d.get("books", []):
+    print("::notice::" + json.dumps(b)[:900])
+for f in d.get("failures", []):
+    print("::error::" + f[:900])
+print("::notice::search hits: %s, passed: %s, stage: %s" % (d.get("searchHits"), d.get("passed"), d.get("stage")))
+sys.exit(0 if d.get("passed") else 1)
+PY
+else
+  echo "::error::Self-test produced no result"
+  exit 1
+fi
+
+# Library screenshots in dark mode too (the self-test has filled the library).
+xcrun simctl ui "$UDID" appearance dark
+xcrun simctl launch --terminate-running-process "$UDID" "$BID"
+sleep 5
+xcrun simctl io "$UDID" screenshot "$SHOTS/library-dark.png" >/dev/null
+xcrun simctl terminate "$UDID" "$BID" || true
+xcrun simctl shutdown "$UDID" || true
+ls -la "$SHOTS"

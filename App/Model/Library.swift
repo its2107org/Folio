@@ -1,0 +1,249 @@
+import Foundation
+import Observation
+import UIKit
+
+/// The books on this device and where you are in each. Saved locally and shared with your other devices.
+@MainActor
+@Observable
+final class Library {
+    static let shared = Library()
+
+    struct Saved: Codable {
+        var books: [BookRecord] = []
+        var states: [String: ReadingState] = [:]
+        var removed: [String: Date] = [:]
+    }
+
+    struct ImportProblem: Identifiable { let id = UUID(); let fileName: String; let message: String }
+
+    private(set) var books: [BookRecord] = []
+    private(set) var states: [String: ReadingState] = [:]
+    /// Books deleted on any device, so they stay deleted everywhere.
+    private(set) var removed: [String: Date] = [:]
+    var importingCount = 0
+    var importProblems: [ImportProblem] = []
+    var lastImported: BookRecord?
+    /// Books whose files are still arriving from another device.
+    var downloading: Set<String> = []
+
+    @ObservationIgnored private var publications: [String: Publication] = [:]
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
+
+    private init() {
+        if let data = try? Data(contentsOf: Store.libraryURL), let saved = try? JSONDecoder.folio.decode(Saved.self, from: data) {
+            books = saved.books
+            states = saved.states
+            removed = saved.removed
+        }
+    }
+
+    // MARK: - Reading
+
+    var sortedBooks: [BookRecord] {
+        books.sorted { ($0.lastOpenedAt ?? $0.addedAt) > ($1.lastOpenedAt ?? $1.addedAt) }
+    }
+
+    var currentBook: BookRecord? {
+        books.filter { $0.lastOpenedAt != nil && $0.finishedAt == nil }.max { ($0.lastOpenedAt ?? .distantPast) < ($1.lastOpenedAt ?? .distantPast) }
+    }
+
+    func book(_ id: String) -> BookRecord? { books.first { $0.id == id } }
+
+    func state(_ id: String) -> ReadingState { states[id] ?? ReadingState() }
+
+    func isAvailable(_ id: String) -> Bool {
+        FileManager.default.fileExists(atPath: Store.bookDir(id).appendingPathComponent("record.json").path)
+    }
+
+    func publication(_ id: String) -> Publication? {
+        if let p = publications[id] { return p }
+        guard let data = try? Data(contentsOf: Store.manifestURL(id)), let p = try? JSONDecoder().decode(Publication.self, from: data) else { return nil }
+        publications[id] = p
+        return p
+    }
+
+    /// Your usual reading pace across all books, in words per minute.
+    var overallWPM: Double {
+        var words = 0.0, seconds = 0.0
+        for s in states.values { words += s.paceWords; seconds += s.paceSeconds }
+        guard seconds > 120 else { return Pace.defaultWPM }
+        let w = words + Pace.priorWords, m = seconds / 60 + Pace.priorWords / Pace.defaultWPM
+        return min(1000, max(80, w / m))
+    }
+
+    func wordsPerMinute(_ id: String) -> Double { Pace.wordsPerMinute(book: states[id], overall: overallWPM) }
+
+    /// Time left in the book at your pace for it.
+    func minutesLeft(_ id: String) -> Double? {
+        guard let b = book(id) else { return nil }
+        if b.isAudio, let d = b.duration {
+            let t = state(id).locator.audioTime ?? 0
+            return max(0, d - t) / 60 / AudioSettings.rate
+        }
+        guard b.totalWords > 0 else { return nil }
+        let left = Double(b.totalWords) * (1 - state(id).progress)
+        return left / wordsPerMinute(id)
+    }
+
+    // MARK: - Changing
+
+    func importFiles(_ urls: [URL], removeSource: Bool = false) async -> [BookRecord] {
+        var added: [BookRecord] = []
+        for url in urls {
+            importingCount += 1
+            defer { importingCount -= 1 }
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            let ids = Set(books.map(\.id))
+            do {
+                let record = try await Task.detached(priority: .userInitiated) {
+                    try await Importer.importFile(at: url, existingIDs: ids)
+                }.value
+                add(record)
+                added.append(record)
+                if removeSource { try? FileManager.default.removeItem(at: url) }
+            } catch {
+                let message = (error as? LocalizedError)?.errorDescription ?? "Couldn't open this file."
+                importProblems.append(ImportProblem(fileName: url.lastPathComponent, message: message))
+            }
+        }
+        if let last = added.last { lastImported = last }
+        if !added.isEmpty {
+            SyncEngine.shared.uploadBooks(added)
+        }
+        return added
+    }
+
+    func add(_ record: BookRecord) {
+        removed[record.id] = nil
+        if let i = books.firstIndex(where: { $0.id == record.id }) {
+            var r = record
+            r.lastOpenedAt = books[i].lastOpenedAt
+            r.finishedAt = books[i].finishedAt
+            r.addedAt = min(books[i].addedAt, record.addedAt)
+            books[i] = r
+        } else {
+            books.append(record)
+        }
+        publications[record.id] = nil
+        scheduleSave()
+        Spotlight.index([record])
+    }
+
+    func delete(_ id: String) {
+        if let record = book(id) { SyncEngine.shared.bookDeleted(record) }
+        books.removeAll { $0.id == id }
+        states[id] = nil
+        removed[id] = .now
+        publications[id] = nil
+        try? FileManager.default.removeItem(at: Store.bookDir(id))
+        scheduleSave()
+        Spotlight.remove(id)
+    }
+
+    func markOpened(_ id: String) {
+        guard let i = books.firstIndex(where: { $0.id == id }) else { return }
+        books[i].lastOpenedAt = .now
+        scheduleSave()
+    }
+
+    func setFinished(_ id: String, _ finished: Bool) {
+        guard let i = books.firstIndex(where: { $0.id == id }) else { return }
+        books[i].finishedAt = finished ? .now : nil
+        scheduleSave()
+    }
+
+    func updateState(_ id: String, _ change: (inout ReadingState) -> Void) {
+        var s = states[id] ?? ReadingState()
+        change(&s)
+        s.updatedAt = .now
+        s.lastReadAt = .now
+        states[id] = s
+        scheduleSave()
+    }
+
+    /// Takes in what another device knows, keeping whichever is newer.
+    func merge(_ other: Saved) {
+        var changed = false
+        for (id, date) in other.removed where (removed[id] ?? .distantPast) < date {
+            if let b = book(id), b.addedAt > date { continue } // re-added since
+            removed[id] = date
+            if books.contains(where: { $0.id == id }) {
+                books.removeAll { $0.id == id }
+                states[id] = nil
+                try? FileManager.default.removeItem(at: Store.bookDir(id))
+            }
+            changed = true
+        }
+        for record in other.books where removed[record.id] == nil || (removed[record.id]! < record.addedAt) {
+            if let i = books.firstIndex(where: { $0.id == record.id }) {
+                let mine = books[i]
+                var merged = mine
+                if let o = record.lastOpenedAt, o > (mine.lastOpenedAt ?? .distantPast) { merged.lastOpenedAt = o }
+                if record.finishedAt != mine.finishedAt, let o = record.finishedAt, o > (mine.lastOpenedAt ?? .distantPast) { merged.finishedAt = o }
+                if merged != mine { books[i] = merged; changed = true }
+            } else {
+                removed[record.id] = nil
+                books.append(record)
+                changed = true
+            }
+        }
+        for (id, theirs) in other.states {
+            var mine = states[id] ?? ReadingState()
+            let before = mine
+            if theirs.updatedAt > mine.updatedAt {
+                mine.locator = theirs.locator
+                mine.progress = theirs.progress
+                mine.updatedAt = theirs.updatedAt
+                mine.lastReadAt = theirs.lastReadAt
+            }
+            // Pace and time read: take the larger, so neither device's reading is lost.
+            if theirs.paceSeconds > mine.paceSeconds { mine.paceSeconds = theirs.paceSeconds; mine.paceWords = theirs.paceWords }
+            mine.totalSeconds = max(mine.totalSeconds, theirs.totalSeconds)
+            // Highlights: union by id, newest edit wins.
+            var byID = Dictionary(uniqueKeysWithValues: mine.highlights.map { ($0.id, $0) })
+            for h in theirs.highlights {
+                if let m = byID[h.id] { if h.deleted && !m.deleted { byID[h.id] = h } } else { byID[h.id] = h }
+            }
+            mine.highlights = byID.values.sorted { $0.createdAt < $1.createdAt }
+            if mine != before { states[id] = mine; changed = true }
+        }
+        if changed { scheduleSave(sync: false) }
+    }
+
+    var snapshot: Saved { Saved(books: books, states: states, removed: removed) }
+
+    func scheduleSave(sync: Bool = true) {
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled, let self else { return }
+            self.saveNow(sync: sync)
+        }
+    }
+
+    func saveNow(sync: Bool = true) {
+        let saved = snapshot
+        if let data = try? JSONEncoder.folio.encode(saved) {
+            try? data.write(to: Store.libraryURL, options: .atomic)
+        }
+        WidgetBridge.publish(library: self)
+        if sync { SyncEngine.shared.stateChanged() }
+    }
+}
+
+extension JSONEncoder {
+    static let folio: JSONEncoder = {
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .millisecondsSince1970
+        return e
+    }()
+}
+
+extension JSONDecoder {
+    static let folio: JSONDecoder = {
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .millisecondsSince1970
+        return d
+    }()
+}

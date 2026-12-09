@@ -1,0 +1,178 @@
+import Foundation
+import AVFoundation
+import MediaPlayer
+import Observation
+import UIKit
+
+enum AudioSettings {
+    static var rate: Double {
+        get { let r = UserDefaults.standard.double(forKey: "audioRate"); return r > 0 ? r : 1 }
+        set { UserDefaults.standard.set(newValue, forKey: "audioRate") }
+    }
+}
+
+/// Plays audiobooks, with the lock screen controls, speed and a sleep timer.
+@MainActor
+@Observable
+final class AudioPlayer {
+    static let shared = AudioPlayer()
+
+    private(set) var bookID: String?
+    private(set) var manifest: AudioManifest?
+    private(set) var isPlaying = false
+    var time: Double = 0
+    var rate: Double = AudioSettings.rate { didSet { AudioSettings.rate = rate; if isPlaying { player?.rate = Float(rate) }; updateNowPlaying() } }
+    var sleepEndsAt: Date?
+    var sleepAtChapterEnd = false
+
+    @ObservationIgnored private var player: AVPlayer?
+    @ObservationIgnored private var observer: Any?
+    @ObservationIgnored private var lastSave = Date.distantPast
+    @ObservationIgnored private var commandsReady = false
+
+    var duration: Double { manifest?.duration ?? 0 }
+    var chapterIndex: Int {
+        guard let ch = manifest?.chapters else { return 0 }
+        return max(0, (ch.lastIndex { $0.start <= time + 0.5 }) ?? 0)
+    }
+    var chapterTitle: String { manifest?.chapters[safe: chapterIndex]?.title ?? "" }
+    var chapterEnd: Double {
+        guard let ch = manifest?.chapters else { return duration }
+        return ch[safe: chapterIndex + 1]?.start ?? duration
+    }
+
+    func load(_ record: BookRecord) {
+        guard bookID != record.id else { return }
+        save()
+        stop()
+        guard let manifest = AudioImporter.loadManifest(record.id) else { return }
+        let file = Store.originalURL(record.id, ext: record.originalExtension)
+        let item = AVPlayerItem(url: file)
+        item.audioTimePitchAlgorithm = .timeDomain
+        let p = AVPlayer(playerItem: item)
+        p.automaticallyWaitsToMinimizeStalling = false
+        player = p
+        bookID = record.id
+        self.manifest = manifest
+        let start = Library.shared.state(record.id).locator.audioTime ?? 0
+        time = start
+        p.seek(to: CMTime(seconds: start, preferredTimescale: 600))
+        observer = p.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] t in
+            MainActor.assumeIsolated { self?.tick(t.seconds) }
+        }
+        NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.isPlaying = false
+                if let id = self?.bookID { Library.shared.setFinished(id, true) }
+                self?.save()
+            }
+        }
+        setUpCommands()
+        updateNowPlaying()
+    }
+
+    private func tick(_ t: Double) {
+        guard t.isFinite else { return }
+        time = t
+        if let end = sleepEndsAt, Date() >= end { pause(); sleepEndsAt = nil }
+        if sleepAtChapterEnd, t >= chapterEnd - 0.6 { pause(); sleepAtChapterEnd = false }
+        if Date().timeIntervalSince(lastSave) > 5 { save() }
+    }
+
+    func play() {
+        guard let player else { return }
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, policy: .longFormAudio)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        player.playImmediately(atRate: Float(rate))
+        isPlaying = true
+        if let id = bookID { Library.shared.markOpened(id) }
+        updateNowPlaying()
+    }
+
+    func pause() {
+        player?.pause()
+        isPlaying = false
+        save()
+        updateNowPlaying()
+    }
+
+    func toggle() { isPlaying ? pause() : play() }
+
+    func seek(to t: Double) {
+        let clamped = max(0, min(duration - 0.5, t))
+        time = clamped
+        player?.seek(to: CMTime(seconds: clamped, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        save()
+        updateNowPlaying()
+    }
+
+    func skip(_ seconds: Double) { seek(to: time + seconds) }
+
+    func goToChapter(_ i: Int) {
+        guard let c = manifest?.chapters[safe: i] else { return }
+        seek(to: c.start)
+    }
+
+    func setSleep(minutes: Int?) {
+        sleepAtChapterEnd = false
+        sleepEndsAt = minutes.map { Date().addingTimeInterval(Double($0) * 60) }
+    }
+
+    func stop() {
+        if let observer { player?.removeTimeObserver(observer) }
+        observer = nil
+        player?.pause()
+        player = nil
+        isPlaying = false
+        bookID = nil
+        manifest = nil
+    }
+
+    func save() {
+        guard let id = bookID, duration > 0 else { return }
+        lastSave = Date()
+        let t = time, d = duration
+        Library.shared.updateState(id) {
+            $0.locator.audioTime = t
+            $0.progress = min(1, t / d)
+        }
+    }
+
+    // MARK: - Lock screen and headphones
+
+    private func setUpCommands() {
+        guard !commandsReady else { return }
+        commandsReady = true
+        let c = MPRemoteCommandCenter.shared()
+        c.playCommand.addTarget { _ in MainActor.assumeIsolated { AudioPlayer.shared.play() }; return .success }
+        c.pauseCommand.addTarget { _ in MainActor.assumeIsolated { AudioPlayer.shared.pause() }; return .success }
+        c.togglePlayPauseCommand.addTarget { _ in MainActor.assumeIsolated { AudioPlayer.shared.toggle() }; return .success }
+        c.skipForwardCommand.preferredIntervals = [30]
+        c.skipBackwardCommand.preferredIntervals = [15]
+        c.skipForwardCommand.addTarget { _ in MainActor.assumeIsolated { AudioPlayer.shared.skip(30) }; return .success }
+        c.skipBackwardCommand.addTarget { _ in MainActor.assumeIsolated { AudioPlayer.shared.skip(-15) }; return .success }
+        c.changePlaybackPositionCommand.addTarget { e in
+            if let e = e as? MPChangePlaybackPositionCommandEvent { MainActor.assumeIsolated { AudioPlayer.shared.seek(to: e.positionTime) } }
+            return .success
+        }
+    }
+
+    private func updateNowPlaying() {
+        guard let id = bookID, let manifest else {
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            return
+        }
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: manifest.title,
+            MPMediaItemPropertyArtist: manifest.author,
+            MPMediaItemPropertyPlaybackDuration: manifest.duration,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: time,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? rate : 0,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: rate
+        ]
+        if let image = UIImage(contentsOfFile: Store.coverURL(id).path) {
+            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+}

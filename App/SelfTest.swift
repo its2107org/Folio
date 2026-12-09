@@ -1,0 +1,193 @@
+import Foundation
+import UIKit
+
+/// A built-in check run on the test machine: adds real books, opens them, turns pages, changes the
+/// text size and searches, then writes what happened to selftest.json. Screenshots are taken at each stage.
+@MainActor
+enum SelfTest {
+    static var isRunning: Bool { ProcessInfo.processInfo.arguments.contains("-FolioSelfTest") }
+
+    private static var report: [String: Any] = ["stage": "starting", "books": [[String: Any]](), "failures": [String]()]
+    private static var docs: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
+
+    static func prepare() {
+        UserDefaults.standard.set(true, forKey: "welcomed")
+        var s = ReaderSettings()
+        s.autoNight = false
+        ReaderSettings.saved = s
+        Task { await run() }
+    }
+
+    private static func fail(_ message: String) {
+        var f = report["failures"] as? [String] ?? []
+        f.append(message)
+        report["failures"] = f
+        write()
+    }
+
+    private static func stage(_ name: String, hold seconds: Double = 3) async {
+        report["stage"] = name
+        write()
+        try? await Task.sleep(for: .seconds(seconds))
+    }
+
+    private static func write() {
+        if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: docs.appendingPathComponent("selftest.json"), options: .atomic)
+        }
+    }
+
+    private static func waitFor(_ seconds: Double, _ condition: () -> Bool) async -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            if condition() { return true }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        return condition()
+    }
+
+    static func run() async {
+        try? await Task.sleep(for: .seconds(2))
+        let folder = docs.appendingPathComponent("SelfTest", isDirectory: true)
+        let files = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
+            .filter { !$0.lastPathComponent.hasPrefix(".") }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        if files.isEmpty { fail("No test books found") }
+
+        let library = Library.shared
+        var books: [[String: Any]] = []
+        var ebookIDs: [(String, String)] = []
+        for file in files {
+            let start = Date()
+            let added = await library.importFiles([file])
+            let ms = Int(Date().timeIntervalSince(start) * 1000)
+            var entry: [String: Any] = ["file": file.lastPathComponent, "importMs": ms]
+            guard let record = added.first else {
+                let problem = library.importProblems.last?.message ?? "unknown"
+                entry["error"] = problem
+                // Files deliberately broken or locked should be refused politely, not crash.
+                if !file.lastPathComponent.contains("expect-refuse") { fail("\(file.lastPathComponent) didn't import: \(problem)") }
+                library.importProblems.removeAll()
+                books.append(entry)
+                continue
+            }
+            if file.lastPathComponent.contains("expect-refuse") { fail("\(file.lastPathComponent) should have been refused") }
+            entry["title"] = record.title
+            entry["author"] = record.author
+            entry["format"] = record.format.rawValue
+            entry["words"] = record.totalWords
+            entry["hasCover"] = record.hasCover
+            if record.isAudio {
+                entry["duration"] = record.duration ?? 0
+                if (record.duration ?? 0) < 1 { fail("\(file.lastPathComponent): audiobook has no length") }
+            } else if let p = library.publication(record.id) {
+                entry["chapters"] = p.spine.count
+                entry["contents"] = p.toc.count
+                entry["firstWords"] = String(Store.chapterText(record.id, p.spine.firstIndex { $0.words > 200 } ?? 0).prefix(160))
+                if record.totalWords < 2000 { fail("\(file.lastPathComponent): only \(record.totalWords) words found") }
+                if p.spine.count < 2 { fail("\(file.lastPathComponent): only \(p.spine.count) chapter") }
+                if record.title.isEmpty || record.title.lowercased().hasPrefix("unknown") { fail("\(file.lastPathComponent): no title") }
+                ebookIDs.append((record.id, file.lastPathComponent))
+            } else {
+                fail("\(file.lastPathComponent): imported but can't be read back")
+            }
+            books.append(entry)
+            report["books"] = books
+            write()
+        }
+        // Adding the same file again must not make a duplicate.
+        if let first = files.first {
+            let before = library.books.count
+            _ = await library.importFiles([first])
+            if library.books.count != before { fail("Adding a book twice made a duplicate") }
+        }
+        await stage("library")
+
+        // Open each book, wait for exact page counts, turn pages.
+        for (index, (id, name)) in ebookIDs.enumerated() {
+            AppModel.shared.open(id)
+            let opened = await waitFor(15) { ReaderModel.active?.bookID == id && ReaderModel.active?.controller != nil }
+            guard opened, let model = ReaderModel.active else { fail("\(name): reader didn't open"); continue }
+            let start = Date()
+            let paged = await waitFor(120) { model.paginationDone }
+            if !paged { fail("\(name): page count never finished") }
+            var info = books.firstIndex { ($0["file"] as? String) == name }.map { books[$0] } ?? [:]
+            info["pages"] = model.totalPages
+            info["paginateMs"] = Int(Date().timeIntervalSince(start) * 1000)
+            if model.totalPages < 20 { fail("\(name): only \(model.totalPages) pages") }
+
+            // Turn forward into the text, checking the page number moves.
+            model.controller?.goTo(chapter: model.readingOrder[min(model.readingOrder.count - 1, model.readingOrder.count / 3)], target: .start)
+            try? await Task.sleep(for: .seconds(1.5))
+            let pageBefore = model.currentPage
+            for _ in 0..<3 {
+                model.controller?.turn(1)
+                try? await Task.sleep(for: .milliseconds(700))
+            }
+            if model.currentPage <= pageBefore { fail("\(name): turning pages didn't move forward (\(pageBefore) → \(model.currentPage))") }
+            info["pageAfterTurns"] = model.currentPage
+            if index == 0 { await stage("reader") } else { await stage("reader-\(index)", hold: 2) }
+
+            if index == 0 {
+                await textSizeCheck(model, name: name, info: &info)
+                await screensCheck(model, id: id, name: name)
+            }
+            if let i = books.firstIndex(where: { ($0["file"] as? String) == name }) { books[i] = info }
+            report["books"] = books
+            write()
+            AppModel.shared.reading = nil
+            try? await Task.sleep(for: .seconds(1.2))
+        }
+
+        // Search across a whole book.
+        if let (id, name) = ebookIDs.first, let p = library.publication(id) {
+            let hits = BookSearch.search(bookID: id, publication: p, query: "the", limit: 400)
+            report["searchHits"] = hits.count
+            if hits.count < 50 { fail("\(name): search for “the” found only \(hits.count)") }
+        }
+
+        // Widgets got something to show.
+        if WidgetSnapshot.load()?.current == nil { fail("Widget data wasn't saved") }
+
+        let failures = report["failures"] as? [String] ?? []
+        report["passed"] = failures.isEmpty
+        await stage("done", hold: 0)
+    }
+
+    private static func textSizeCheck(_ model: ReaderModel, name: String, info: inout [String: Any]) async {
+        let small = model.totalPages
+        let progressBefore = model.progress
+        let keyBefore = model.layoutKey
+        model.settings.fontSize = 26
+        _ = await waitFor(10) { model.layoutKey != keyBefore }
+        let paged = await waitFor(120) { model.paginationDone }
+        let large = model.totalPages
+        info["pagesAt26"] = large
+        if !paged { fail("\(name): page count at bigger text never finished") }
+        if Double(large) < Double(small) * 1.3 { fail("\(name): bigger text should mean more pages (\(small) → \(large))") }
+        if abs(model.progress - progressBefore) > 0.03 { fail("\(name): changing text size lost your place (\(progressBefore) → \(model.progress))") }
+        await stage("reader-large", hold: 2)
+        model.settings.fontSize = 19
+        _ = await waitFor(60) { model.paginationDone }
+        if model.totalPages != small { fail("\(name): going back to normal size gave \(model.totalPages) pages, not \(small)") }
+    }
+
+    private static func screensCheck(_ model: ReaderModel, id: String, name: String) async {
+        model.settings.themeID = "sepia"
+        await stage("reader-sepia", hold: 2)
+        model.settings.themeID = "night"
+        await stage("reader-night", hold: 2)
+        model.settings.themeID = "paper"
+        model.chromeVisible = true
+        await stage("reader-controls", hold: 2)
+        model.showAppearance = true
+        await stage("reader-appearance", hold: 3)
+        model.showAppearance = false
+        try? await Task.sleep(for: .seconds(1))
+        model.showContents = true
+        await stage("reader-contents", hold: 3)
+        model.showContents = false
+        model.chromeVisible = false
+        try? await Task.sleep(for: .seconds(1))
+    }
+}

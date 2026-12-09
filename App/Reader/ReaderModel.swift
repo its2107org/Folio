@@ -1,0 +1,210 @@
+import SwiftUI
+import Observation
+
+/// Everything the reading screen shows, shared between the page engine and the controls around it.
+@MainActor
+@Observable
+final class ReaderModel {
+    let bookID: String
+    let record: BookRecord
+    let publication: Publication
+    let readingOrder: [Int]
+
+    var settings: ReaderSettings {
+        didSet {
+            guard settings != oldValue else { return }
+            ReaderSettings.saved = settings
+            let layoutChanged = settings.layoutKey(width: 1, height: 1) != oldValue.layoutKey(width: 1, height: 1)
+            var a = settings, b = oldValue
+            a.warmth = 0; a.dim = 0; b.warmth = 0; b.dim = 0
+            controller?.settingsChanged(layoutChanged: layoutChanged, restyle: a != b)
+        }
+    }
+    var isDark = false { didSet { if isDark != oldValue { controller?.settingsChanged(layoutChanged: false, restyle: true) } } }
+    var theme: ReaderTheme { settings.theme(dark: isDark) }
+
+    var chromeVisible = false
+    var chapter = 0
+    var screen = 0
+    var screens = 1
+    var columns = 1
+    var exactPages: [Int: Int] = [:]      // chapter -> screens, for the current layout
+    var layoutKey = ""
+    var paginationDone = false
+    var backLocation: Locator?
+    var hasSelection = false
+
+    // Sheets and pop-ups.
+    var showAppearance = false
+    var showContents = false
+    var showSearch = false
+    var showAsk = false
+    var askContext: AskContext?
+    var footnote: Footnote?
+
+    struct Footnote: Identifiable { let id = UUID(); let text: String; let href: String? }
+
+    weak var controller: ReaderController?
+
+    @ObservationIgnored private var pageShownAt = Date()
+    @ObservationIgnored private var lastPage: (chapter: Int, screen: Int)?
+    @ObservationIgnored private var activity: NSUserActivity?
+
+    /// The book that's open, for the built-in self-test.
+    static weak var active: ReaderModel?
+
+    init(record: BookRecord, publication: Publication) {
+        self.record = record
+        self.bookID = record.id
+        self.publication = publication
+        let linear = publication.spine.indices.filter { publication.spine[$0].linear }
+        self.readingOrder = linear.isEmpty ? Array(publication.spine.indices) : linear
+        self.settings = ReaderSettings.saved
+        self.exactPages = [:]
+        Self.active = self
+    }
+
+    var library: Library { Library.shared }
+    var state: ReadingState { library.state(bookID) }
+
+    // MARK: - Where we are
+
+    var chapterTitle: String {
+        publication.chapterTitle(for: chapter) ?? record.title
+    }
+
+    private var charsPerScreen: Double {
+        let c = Double(publication.spine[safe: chapter]?.characters ?? 0)
+        if screens > 0, c > 400 { return max(200, c / Double(screens)) }
+        // Rough guess from the text size until a chapter has been laid out.
+        return max(200, 1700 * pow(19 / settings.fontSize, 2) * Double(columns))
+    }
+
+    func screensFor(_ c: Int) -> Int {
+        if let exact = exactPages[c] { return exact }
+        if c == chapter { return screens }
+        let chars = Double(publication.spine[safe: c]?.characters ?? 0)
+        return max(1, Int((chars / charsPerScreen).rounded(.up)))
+    }
+
+    var pagesBefore: Int {
+        readingOrder.filter { $0 < chapter }.reduce(0) { $0 + screensFor($1) } * columns
+    }
+    var currentPage: Int { pagesBefore + screen * columns + 1 }
+    var totalPages: Int { readingOrder.reduce(0) { $0 + screensFor($1) } * columns }
+    var pagesLeftInChapter: Int { max(0, screens - screen - 1) * columns }
+
+    private var wordsBeforeChapter: Int {
+        readingOrder.filter { $0 < chapter }.reduce(0) { $0 + (publication.spine[$1].words) }
+    }
+
+    var progress: Double {
+        let total = Double(max(1, readingOrder.reduce(0) { $0 + publication.spine[$1].words }))
+        let words = Double(publication.spine[safe: chapter]?.words ?? 0)
+        let inChapter = screens > 1 ? Double(screen) / Double(screens) : 0
+        return min(1, (Double(wordsBeforeChapter) + words * inChapter) / total)
+    }
+
+    var wpm: Double { library.wordsPerMinute(bookID) }
+
+    var minutesLeftInChapter: Double {
+        let words = Double(publication.spine[safe: chapter]?.words ?? 0)
+        let left = screens > 0 ? words * Double(screens - screen) / Double(screens) : words
+        return left / wpm
+    }
+
+    var minutesLeftInBook: Double {
+        let total = Double(readingOrder.reduce(0) { $0 + publication.spine[$1].words })
+        return total * (1 - progress) / wpm
+    }
+
+    // MARK: - Called by the page engine
+
+    func pageSettled(chapter c: Int, screen s: Int, screens n: Int, anchor: String?) {
+        let previous = lastPage
+        chapter = c
+        screen = s
+        screens = n
+        exactPages[c] = n
+
+        // Learn reading pace from forward page turns.
+        let now = Date()
+        if let previous, isNextPage(from: previous, to: (c, s)) {
+            let words = (publication.spine[safe: previous.chapter]?.words ?? 0) / max(1, screensFor(previous.chapter))
+            let seconds = now.timeIntervalSince(pageShownAt)
+            library.updateState(bookID) { _ = Pace.record(words: words, seconds: seconds, into: &$0) }
+        }
+        if previous == nil || previous!.chapter != c || previous!.screen != s { pageShownAt = now }
+        lastPage = (c, s)
+
+        let progression = n > 1 ? Double(s) / Double(n - 1) : 0
+        let locator = Locator(chapter: c, progression: progression, anchor: anchor)
+        let overall = progress
+        library.updateState(bookID) {
+            $0.locator = locator
+            $0.progress = overall
+        }
+        if overall > 0.985 && record.finishedAt == nil && c == readingOrder.last && s >= n - 1 {
+            library.setFinished(bookID, true)
+        }
+        updateActivity(locator)
+        AssistantNotes.shared.noteProgress(bookID: bookID, chapter: c)
+    }
+
+    private func isNextPage(from a: (chapter: Int, screen: Int), to b: (chapter: Int, screen: Int)) -> Bool {
+        if a.chapter == b.chapter { return b.screen == a.screen + 1 }
+        guard let i = readingOrder.firstIndex(of: a.chapter), i + 1 < readingOrder.count else { return false }
+        return readingOrder[i + 1] == b.chapter && b.screen == 0
+    }
+
+    func layoutChanged(key: String) {
+        if key != layoutKey {
+            layoutKey = key
+            exactPages = Paginator.cached(bookID: bookID, key: key) ?? [:]
+            paginationDone = exactPages.count >= readingOrder.count
+        }
+    }
+
+    func paginated(chapter c: Int, screens n: Int, key: String) {
+        guard key == layoutKey else { return }
+        exactPages[c] = n
+        paginationDone = readingOrder.allSatisfy { exactPages[$0] != nil }
+    }
+
+    func resetPace() {
+        pageShownAt = Date()
+    }
+
+    // MARK: - Handoff between iPhone and iPad
+
+    func updateActivity(_ locator: Locator) {
+        if activity == nil {
+            let a = NSUserActivity(activityType: "folio.reading")
+            a.title = record.title
+            a.isEligibleForHandoff = true
+            a.isEligibleForSearch = false
+            activity = a
+            a.becomeCurrent()
+        }
+        if let data = try? JSONEncoder().encode(locator) {
+            activity?.addUserInfoEntries(from: ["book": bookID, "locator": data])
+            activity?.needsSave = true
+        }
+    }
+
+    func endActivity() {
+        activity?.invalidate()
+        activity = nil
+    }
+}
+
+/// What the book assistant was asked about.
+struct AskContext: Identifiable, Equatable {
+    let id = UUID()
+    var term: String
+    var before: String = ""
+    var after: String = ""
+    var mode: Mode
+
+    enum Mode: Equatable { case recap, lookup, question }
+}
