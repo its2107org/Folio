@@ -29,6 +29,10 @@ struct Publication: Codable, Equatable {
 
     /// The contents-page title for a chapter (the closest entry at or before it).
     func chapterTitle(for spineIndex: Int) -> String? {
+        rawChapterTitle(spineIndex).map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "\"'“”‘’ \n\t")) }.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    private func rawChapterTitle(_ spineIndex: Int) -> String? {
         if let exact = toc.first(where: { $0.spineIndex == spineIndex }) { return exact.title }
         var best: TOCEntry?
         for entry in toc {

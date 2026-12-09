@@ -49,7 +49,7 @@ for i in $(seq 1 900); do
       [ "$STAGE" = "done" ] && break
     fi
   fi
-  if [ $((i % 10)) -eq 0 ] && ! xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q "$BID"; then
+  if [ $((i % 6)) -eq 0 ] && ! pgrep -f "Folio.app/Folio" >/dev/null && { sleep 3; ! pgrep -f "Folio.app/Folio" >/dev/null; }; then
     echo "::error::Folio stopped unexpectedly during the self-test (stage: $LAST)"
     sleep 15
     CRASH=$(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -1)

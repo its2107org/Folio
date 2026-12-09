@@ -19,8 +19,8 @@ get() { # url, file
 }
 
 # EPUB 3 with images, Kindle KF8 (AZW3), a long EPUB 2, and Kindle MOBI.
-get https://www.gutenberg.org/ebooks/1342.epub3.images a-pride-and-prejudice.epub
-get https://www.gutenberg.org/ebooks/1342.kf8.images b-pride-and-prejudice.azw3
+get https://www.gutenberg.org/cache/epub/1342/pg1342-images-3.epub a-pride-and-prejudice.epub
+get https://www.gutenberg.org/cache/epub/1342/pg1342-images-kf8.azw3 b-pride-and-prejudice.azw3
 get https://www.gutenberg.org/ebooks/2701.epub.noimages c-moby-dick.epub
 get https://www.gutenberg.org/ebooks/84.kindle.images d-frankenstein.mobi
 [ -f e-frankenstein-old.mobi ] || get https://www.gutenberg.org/ebooks/84.epub3.images frankenstein-source.epub
@@ -43,10 +43,10 @@ fi
 rm -f *.tmp
 # Files that must be refused politely: a broken file, and a locked (DRM) book.
 head -c 50000 /dev/urandom > z-expect-refuse-garbage.epub
-if [ -f a-pride-and-prejudice.epub ]; then
+if [ -f c-moby-dick.epub ] && [ ! -f z-expect-refuse-locked.epub ]; then
   python3 - <<'PY'
 import zipfile, shutil
-shutil.copy("a-pride-and-prejudice.epub", "z-expect-refuse-locked.epub")
+shutil.copy("c-moby-dick.epub", "z-expect-refuse-locked.epub")
 with zipfile.ZipFile("z-expect-refuse-locked.epub", "a") as z:
     z.writestr("META-INF/encryption.xml", '<?xml version="1.0"?><encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" xmlns:enc="http://www.w3.org/2001/04/xmlenc#"><enc:EncryptedData><enc:EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes128-cbc"/><enc:CipherData><enc:CipherReference URI="OEBPS/chapter1.xhtml"/></enc:CipherData></enc:EncryptedData></encryption>')
 PY
