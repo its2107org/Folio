@@ -19,8 +19,8 @@ get() { # url, file
 }
 
 # EPUB 3 with images, Kindle KF8 (AZW3), a long EPUB 2, and Kindle MOBI.
-get https://www.gutenberg.org/cache/epub/1342/pg1342-images-3.epub a-pride-and-prejudice.epub
-get https://www.gutenberg.org/cache/epub/1342/pg1342-images-kf8.azw3 b-pride-and-prejudice.azw3
+get https://www.gutenberg.org/ebooks/1661.epub3.images a-sherlock-holmes.epub
+get https://www.gutenberg.org/ebooks/1661.kf8.images b-sherlock-holmes.azw3
 get https://www.gutenberg.org/ebooks/2701.epub.noimages c-moby-dick.epub
 get https://www.gutenberg.org/ebooks/84.kindle.images d-frankenstein.mobi
 [ -f e-frankenstein-old.mobi ] || get https://www.gutenberg.org/ebooks/84.epub3.images frankenstein-source.epub

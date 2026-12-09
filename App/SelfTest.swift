@@ -59,7 +59,7 @@ enum SelfTest {
         var ebookIDs: [(String, String)] = []
         for file in files {
             let start = Date()
-            let added = await library.importFiles([file])
+            let added = await library.importFiles([file], allowSameTitle: true)
             let ms = Int(Date().timeIntervalSince(start) * 1000)
             var entry: [String: Any] = ["file": file.lastPathComponent, "importMs": ms]
             guard let record = added.first else {

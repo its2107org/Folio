@@ -87,7 +87,7 @@ final class Library {
 
     // MARK: - Changing
 
-    func importFiles(_ urls: [URL], removeSource: Bool = false) async -> [BookRecord] {
+    func importFiles(_ urls: [URL], removeSource: Bool = false, allowSameTitle: Bool = false) async -> [BookRecord] {
         var added: [BookRecord] = []
         for url in urls {
             importingCount += 1
@@ -99,6 +99,13 @@ final class Library {
                 let record = try await Task.detached(priority: .userInitiated) {
                     try await Importer.importFile(at: url, existingIDs: ids)
                 }.value
+                if !allowSameTitle, let twin = books.first(where: { $0.id != record.id && Self.sameBook($0, record) }) {
+                    // The same book in another file (say, EPUB and Kindle copies): keep the one you have.
+                    try? FileManager.default.removeItem(at: Store.bookDir(record.id))
+                    importProblems.append(ImportProblem(fileName: url.lastPathComponent, message: "“\(twin.title)” is already in your library."))
+                    if removeSource { try? FileManager.default.removeItem(at: url) }
+                    continue
+                }
                 add(record)
                 added.append(record)
                 if removeSource { try? FileManager.default.removeItem(at: url) }
@@ -112,6 +119,13 @@ final class Library {
             SyncEngine.shared.uploadBooks(added)
         }
         return added
+    }
+
+    static func sameBook(_ a: BookRecord, _ b: BookRecord) -> Bool {
+        func norm(_ s: String) -> String {
+            s.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).joined()
+        }
+        return a.isAudio == b.isAudio && !norm(a.title).isEmpty && norm(a.title) == norm(b.title) && norm(a.author) == norm(b.author)
     }
 
     func add(_ record: BookRecord) {

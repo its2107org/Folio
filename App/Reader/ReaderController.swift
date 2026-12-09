@@ -238,6 +238,12 @@ final class ReaderController: UIViewController {
         applyTheme()
     }
 
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        // The status bar hiding changes the top inset (on iPad especially); lay out again so page counts match.
+        if opened, !model.layoutKey.isEmpty, model.layoutKey != currentLayoutKey { relayoutAll() }
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         container.frame = view.bounds
@@ -697,6 +703,7 @@ final class ReaderController: UIViewController {
 
     private func startPagination() {
         paginator?.cancel()
+        if model.layoutKey != currentLayoutKey { model.layoutChanged(key: currentLayoutKey) }
         guard !model.paginationDone else { updateLabels(); return }
         let p = Paginator(controller: self, key: currentLayoutKey)
         paginator = p
