@@ -61,7 +61,6 @@ final class ReaderModel {
         self.readingOrder = linear.isEmpty ? Array(publication.spine.indices) : linear
         self.settings = ReaderSettings.saved
         self.exactPages = [:]
-        Self.active = self
     }
 
     var library: Library { Library.shared }

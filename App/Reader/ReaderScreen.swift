@@ -55,6 +55,7 @@ struct ReaderScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .onAppear {
             model.isDark = colorScheme == .dark
+            ReaderModel.active = model
             Library.shared.markOpened(model.bookID)
             if catchUp {
                 Task {

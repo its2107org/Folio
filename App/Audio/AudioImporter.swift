@@ -17,20 +17,20 @@ enum AudioImporter {
         return try? JSONDecoder().decode(AudioManifest.self, from: d)
     }
 
-    static func makeRecord(id: String, file: URL, ext: String) async throws -> BookRecord {
+    static func makeRecord(id: String, file: URL, ext: String, name: String? = nil) async throws -> BookRecord {
         let asset = AVURLAsset(url: file)
         let duration: Double
         do { duration = try await asset.load(.duration).seconds } catch { throw ImportError.damaged }
         guard duration.isFinite, duration > 1 else { throw ImportError.damaged }
 
-        var title = file.deletingPathExtension().lastPathComponent
+        var title = name ?? file.deletingPathExtension().lastPathComponent
         var author = ""
         var artwork: Data?
         let metadata = (try? await asset.load(.commonMetadata)) ?? []
         for item in metadata {
             switch item.commonKey {
             case .commonKeyTitle?, .commonKeyAlbumName?:
-                if let v = try? await item.load(.stringValue), !v.isEmpty, title == file.deletingPathExtension().lastPathComponent || item.commonKey == .commonKeyAlbumName { title = v }
+                if let v = try? await item.load(.stringValue), !v.isEmpty, title == (name ?? file.deletingPathExtension().lastPathComponent) || item.commonKey == .commonKeyAlbumName { title = v }
             case .commonKeyArtist?, .commonKeyAuthor?, .commonKeyCreator?:
                 if author.isEmpty, let v = try? await item.load(.stringValue) { author = v }
             case .commonKeyArtwork?:

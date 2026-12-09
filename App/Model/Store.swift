@@ -98,7 +98,7 @@ enum Importer {
         do {
             var record: BookRecord
             if audioExtensions.contains(ext) {
-                record = try await AudioImporter.makeRecord(id: id, file: original, ext: ext)
+                record = try await AudioImporter.makeRecord(id: id, file: original, ext: ext, name: source.deletingPathExtension().lastPathComponent)
             } else {
                 record = try unpackEbook(id: id, file: original, ext: ext)
             }

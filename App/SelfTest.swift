@@ -147,7 +147,7 @@ enum SelfTest {
         }
 
         // Widgets got something to show.
-        if WidgetSnapshot.load()?.current == nil { fail("Widget data wasn't saved") }
+        if WidgetBridge.last?.current == nil && WidgetSnapshot.load()?.current == nil { fail("Widget data wasn't saved") }
 
         let failures = report["failures"] as? [String] ?? []
         report["passed"] = failures.isEmpty

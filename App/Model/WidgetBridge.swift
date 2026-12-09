@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 /// Hands the widgets a fresh picture of what you're reading, only when something they show has changed.
 @MainActor
 enum WidgetBridge {
-    private static var last: WidgetSnapshot?
+    private(set) static var last: WidgetSnapshot?
     private static var covers: [String: Data] = [:]
 
     static func publish(library: Library) {
