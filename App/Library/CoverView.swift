@@ -33,12 +33,20 @@ final class CoverCache {
 struct CoverView: View {
     let record: BookRecord
     var large = false
-    @State private var image: UIImage?
+    @State private var loaded: (id: String, image: UIImage)?
 
     init(record: BookRecord, large: Bool = false) {
         self.record = record
         self.large = large
-        _image = State(initialValue: record.hasCover ? CoverCache.shared.cached(record.id, large: large) : nil)
+        if record.hasCover, let hit = CoverCache.shared.cached(record.id, large: large) {
+            _loaded = State(initialValue: (record.id, hit))
+        }
+    }
+
+    /// Only ever this book's picture, even when the view is reused for another book.
+    private var image: UIImage? {
+        guard record.hasCover, let loaded, loaded.id == record.id else { return nil }
+        return loaded.image
     }
 
     var body: some View {
@@ -54,7 +62,8 @@ struct CoverView: View {
         .overlay(RoundedRectangle(cornerRadius: large ? 10 : 5, style: .continuous).strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
         .task(id: record.id) {
             guard record.hasCover, image == nil else { return }
-            image = await CoverCache.shared.load(record.id, large: large)
+            let id = record.id
+            if let img = await CoverCache.shared.load(id, large: large), id == record.id { loaded = (id, img) }
         }
         .accessibilityHidden(true)
     }

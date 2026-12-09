@@ -27,6 +27,8 @@ struct ReaderScreen: View {
             ReaderRepresentable(model: model)
                 .ignoresSafeArea()
             if model.chromeVisible {
+                scrim(theme)
+                    .transition(.opacity)
                 chrome(theme)
                     .transition(.opacity)
             }
@@ -115,6 +117,21 @@ struct ReaderScreen: View {
                 .presentationDetents([.fraction(0.32), .medium, .large])
         }
         .preferredColorScheme(theme.isDark ? .dark : nil)
+    }
+
+    /// Fades the page out behind the controls, so they sit on a clean background instead of over text.
+    private func scrim(_ theme: ReaderTheme) -> some View {
+        VStack(spacing: 0) {
+            LinearGradient(stops: [.init(color: theme.bg, location: 0), .init(color: theme.bg, location: 0.55), .init(color: theme.bg.opacity(0), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: 150)
+            Spacer(minLength: 0)
+            LinearGradient(stops: [.init(color: theme.bg.opacity(0), location: 0), .init(color: theme.bg, location: 0.4), .init(color: theme.bg, location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: 260)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
     }
 
     @ViewBuilder

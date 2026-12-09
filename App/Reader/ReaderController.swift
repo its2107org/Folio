@@ -67,6 +67,11 @@ final class ChapterPane: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
     /// The furthest the page can scroll, from Folio's own count (the web view's idea can lag behind).
     var maxOffset: CGFloat { CGFloat(max(0, screens - 1)) * pageWidth }
     var currentScreen: Int { Int((view.scrollView.contentOffset.x / pageWidth).rounded()) }
+    /// The page the finger started on, and a short record of the last drag (read by the UI tests).
+    private(set) var dragStartScreen = 0
+    private(set) var lastDrag = ""
+    /// True when the web view hasn't yet widened its scroll area to the whole chapter.
+    var scrollAreaLags: Bool { view.scrollView.contentSize.width + 1 < maxOffset + pageWidth }
 
     func load(bookID: String, chapter: Int, href: String) {
         self.chapter = chapter
@@ -167,8 +172,14 @@ final class ChapterPane: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
         owner?.paneDidScroll(self)
     }
 
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        dragStartScreen = currentScreen
+    }
+
     func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+        lastDrag = String(format: "start %d off %.0f v %.2f area %.0f max %.0f target %.0f", dragStartScreen, scrollView.contentOffset.x, velocity.x, scrollView.contentSize.width, maxOffset, targetContentOffset.pointee.x)
         owner?.paneWillEndDragging(self, velocity: velocity.x)
+        owner?.dragEnded(self)
     }
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { owner?.paneSettled(self) }
@@ -205,6 +216,7 @@ final class ReaderController: UIViewController {
     private var paginator: Paginator?
     private var idleTimer: Timer?
     private var settleWork: DispatchWorkItem?
+    private var debugLabel: UILabel?
 
     var onTapMiddle: (() -> Void)?
 
@@ -250,6 +262,16 @@ final class ReaderController: UIViewController {
         dimView.backgroundColor = .black
         view.addSubview(warmthView)
         view.addSubview(dimView)
+        if ProcessInfo.processInfo.arguments.contains("-FolioUITest") {
+            let d = UILabel(frame: CGRect(x: 0, y: 0, width: 4, height: 4))
+            d.text = "-"
+            d.alpha = 0.02
+            d.isUserInteractionEnabled = false
+            d.accessibilityIdentifier = "folio.debug"
+            d.accessibilityLabel = "no drag yet"
+            view.addSubview(d)
+            debugLabel = d
+        }
         applyTheme()
     }
 
@@ -635,7 +657,25 @@ final class ReaderController: UIViewController {
             moveChapter(-1)
         } else {
             UIView.animate(withDuration: 0.25) { self.positionPanes() }
+            // WebKit can be slow to widen its scroll area after a chapter is laid out; when it lags,
+            // the scroll view would spring back, so turn the page ourselves.
+            if pane.scrollAreaLags {
+                let moved = sv.contentOffset.x - CGFloat(pane.dragStartScreen) * pane.pageWidth
+                let dir = velocity > 0.25 || moved > pane.pageWidth * 0.3 ? 1 : (velocity < -0.25 || moved < -pane.pageWidth * 0.3 ? -1 : 0)
+                let target = pane.dragStartScreen + dir
+                if dir != 0, target >= 0, target < pane.screens {
+                    DispatchQueue.main.async {
+                        pane.view.setNeedsLayout()
+                        pane.show(screen: target, animated: true)
+                    }
+                }
+            }
         }
+    }
+
+    /// UI-test readout of the last drag.
+    func dragEnded(_ pane: ChapterPane) {
+        debugLabel?.accessibilityLabel = pane.lastDrag + (pane.scrollAreaLags ? " LAG" : "")
     }
 
     func paneSettled(_ pane: ChapterPane) {
@@ -671,7 +711,9 @@ final class ReaderController: UIViewController {
 
     func updateLabels() {
         let m = model
+        // No running header on a chapter's opening page, which already shows its title.
         headerLabel.text = m.chapterTitle
+        headerLabel.textColor = m.screen == 0 && m.screens > 1 ? .clear : m.theme.secondary
         let left = m.pagesLeftInChapter
         footerLeft.text = "\(m.currentPage) of \(m.totalPages)"
         let mins = m.minutesLeftInChapter
@@ -696,6 +738,7 @@ final class ReaderController: UIViewController {
         dimView.alpha = CGFloat(model.settings.dim) * 0.65
         dimView.isHidden = model.settings.dim <= 0.01
         overrideUserInterfaceStyle = t.isDark ? .dark : .light
+        if opened { updateLabels() }
     }
 
     private func restyleAll() {

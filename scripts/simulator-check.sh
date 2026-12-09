@@ -38,18 +38,17 @@ cp testbooks/* "$DATA/Documents/SelfTest/"
 
 xcrun simctl launch --terminate-running-process "$UDID" "$BID" -FolioSelfTest
 LAST=""
-for i in $(seq 1 900); do
+for i in $(seq 1 2400); do
   if [ -f "$DATA/Documents/selftest.json" ]; then
     STAGE=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("stage",""))' "$DATA/Documents/selftest.json" 2>/dev/null || true)
     if [ -n "$STAGE" ] && [ "$STAGE" != "$LAST" ]; then
       LAST=$STAGE
       echo "stage: $STAGE"
-      sleep 1
-      case "$STAGE" in starting|done) ;; *) xcrun simctl io "$UDID" screenshot "$SHOTS/$STAGE.png" >/dev/null 2>&1 || true ;; esac
+      case "$STAGE" in starting|done) ;; *) xcrun simctl io "$UDID" screenshot "$SHOTS/$STAGE.png" >/dev/null 2>&1 || true; printf '%s' "$STAGE" > "$DATA/Documents/shot-ack.txt" ;; esac
       [ "$STAGE" = "done" ] && break
     fi
   fi
-  if [ $((i % 6)) -eq 0 ] && ! pgrep -f "Folio.app/Folio" >/dev/null && { sleep 3; ! pgrep -f "Folio.app/Folio" >/dev/null; }; then
+  if [ $((i % 12)) -eq 0 ] && ! pgrep -f "Folio.app/Folio" >/dev/null && { sleep 3; ! pgrep -f "Folio.app/Folio" >/dev/null; }; then
     echo "::error::Folio stopped unexpectedly during the self-test (stage: $LAST)"
     sleep 25
     CRASH=$(find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -name '*.ips' -mmin -10 2>/dev/null | xargs ls -t 2>/dev/null | head -1)
@@ -76,7 +75,7 @@ PY
     xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate 'process == "Folio"' 2>/dev/null | tail -60 | sed 's/^/::notice::log /'
     break
   fi
-  sleep 0.5
+  sleep 0.25
 done
 
 if [ -f "$DATA/Documents/selftest.json" ]; then
@@ -103,7 +102,7 @@ TEST_RUNNER_SHOTS_DIR="$PWD/$SHOTS" xcodebuild test-without-building -project Fo
   -destination "id=$UDID" -derivedDataPath build -resultBundlePath "build/ui-$KIND.xcresult" 2>&1 | tee "ui-$KIND.log" | grep -E "error:|XCTAssert|failed|passed|Test Case" | head -60
 UI=${PIPESTATUS[0]}
 set -e
-grep -E "error: -\[" "ui-$KIND.log" | sed 's/^/::error::/' | head -20
+grep -E "error: -\[" "ui-$KIND.log" | sed 's/^/::error::/' | head -20 || true
 [ "$UI" = 0 ] || { echo "::error::Swipe tests failed on $KIND"; FAILED=1; }
 
 # Library screenshots in dark mode too (the self-test has filled the library).

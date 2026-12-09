@@ -26,6 +26,11 @@ final class FolioSwipeTests: XCTestCase {
         return (a, b)
     }
 
+    private var debug: String {
+        let d = app.staticTexts["folio.debug"]
+        return d.exists ? d.label : "no readout"
+    }
+
     private func settle() {
         // Wait until the page number stops changing.
         var last = page()?.0
@@ -69,7 +74,7 @@ final class FolioSwipeTests: XCTestCase {
             app.swipeLeft()
             settle()
             let now = page()?.0 ?? -1
-            XCTAssertEqual(now, p + step, "Swipe \(i) forward went from page \(p) to \(now)")
+            XCTAssertEqual(now, p + step, "Swipe \(i) forward went from page \(p) to \(now); \(debug)")
             p = now
             if i == 3 { shot("swipe-1-after-3") }
         }
@@ -78,7 +83,7 @@ final class FolioSwipeTests: XCTestCase {
             app.swipeRight()
             settle()
             let now = page()?.0 ?? -1
-            XCTAssertEqual(now, p - step, "Swipe \(i) back went from page \(p) to \(now)")
+            XCTAssertEqual(now, p - step, "Swipe \(i) back went from page \(p) to \(now); \(debug)")
             p = now
         }
         // Slow drag most of the way: turns the page.

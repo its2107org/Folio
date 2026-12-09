@@ -29,7 +29,19 @@ struct Publication: Codable, Equatable {
 
     /// The contents-page title for a chapter (the closest entry at or before it).
     func chapterTitle(for spineIndex: Int) -> String? {
-        rawChapterTitle(spineIndex).map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "\"'“”‘’ \n\t")) }.flatMap { $0.isEmpty ? nil : $0 }
+        rawChapterTitle(spineIndex).map(Self.tidyTitle).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// "CHAPTER 37. Sunset." -> "Chapter 37. Sunset"; "VIII" -> "Chapter VIII".
+    static func tidyTitle(_ raw: String) -> String {
+        var t = raw.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "\"'“”‘’ \n\t"))
+        while t.hasSuffix(".") && !t.hasSuffix("..") { t.removeLast() }
+        for word in ["CHAPTER", "PART", "BOOK", "LETTER", "VOLUME"] where t.hasPrefix(word + " ") {
+            t = String(word.prefix(1)) + word.dropFirst().lowercased() + String(t.dropFirst(word.count))
+        }
+        if t.range(of: "^([IVXLC]+|[0-9]+)$", options: .regularExpression) != nil { t = "Chapter " + t }
+        return t
     }
 
     private func rawChapterTitle(_ spineIndex: Int) -> String? {

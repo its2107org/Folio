@@ -91,10 +91,10 @@ enum PageTurn: String, Codable, CaseIterable, Identifiable {
 
 struct ReaderSettings: Codable, Equatable {
     var fontID = "literata"
-    var fontSize: Double = 19
+    var fontSize: Double = 18
     var lineSpacing: Double = 1.5
     var margin: Double = 1.0          // 0.6 narrow ... 1.6 wide
-    var justify = true
+    var justify = false             // ragged right reads better on a phone-width column
     var hyphenate = true
     var boldText = false
     var publisherStyles = false
@@ -105,6 +105,7 @@ struct ReaderSettings: Codable, Equatable {
     var dim: Double = 0               // extra dimming below the lowest brightness, 0...1
     var pageTurn: PageTurn = .slide
     var twoPagesOnWideScreens = true
+    var version = 2
 
     static let sizes: [Double] = [13, 14, 15, 16, 17, 18, 19, 20, 22, 24, 26, 28, 31, 34, 38]
 
@@ -146,5 +147,12 @@ extension ReaderSettings {
         dim = (try? c.decode(Double.self, forKey: .dim)) ?? d.dim
         pageTurn = (try? c.decode(PageTurn.self, forKey: .pageTurn)) ?? d.pageTurn
         twoPagesOnWideScreens = (try? c.decode(Bool.self, forKey: .twoPagesOnWideScreens)) ?? d.twoPagesOnWideScreens
+        version = (try? c.decode(Int.self, forKey: .version)) ?? 1
+        if version < 2 {
+            // Build 1 justified text and used 19 pt by default; move untouched settings to the new defaults.
+            if justify { justify = d.justify }
+            if fontSize == 19 { fontSize = d.fontSize }
+            version = d.version
+        }
     }
 }

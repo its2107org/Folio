@@ -42,10 +42,19 @@ enum SelfTest {
         write()
     }
 
+    /// Marks a moment worth a screenshot. Waits for the screen to settle, then (when the CI script is watching)
+    /// waits until it has taken the picture, so screenshots always match their names.
     private static func stage(_ name: String, hold seconds: Double = 3) async {
+        if name != "starting" && name != "done" { try? await Task.sleep(for: .seconds(min(seconds, 1.2))) }
         report["stage"] = name
         write()
-        try? await Task.sleep(for: .seconds(seconds))
+        guard name != "starting", name != "done" else { return }
+        let ack = docs.appendingPathComponent("shot-ack.txt")
+        let end = Date().addingTimeInterval(25)
+        while Date() < end {
+            if (try? String(contentsOf: ack, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) == name { return }
+            try? await Task.sleep(for: .milliseconds(150))
+        }
     }
 
     private static func write() {
@@ -202,6 +211,7 @@ enum SelfTest {
         let small = model.totalPages
         let progressBefore = model.progress
         let keyBefore = model.layoutKey
+        let sizeBefore = model.settings.fontSize
         model.settings.fontSize = 26
         _ = await waitFor(10) { model.layoutKey != keyBefore }
         let paged = await waitFor(120) { model.paginationDone }
@@ -211,7 +221,7 @@ enum SelfTest {
         if Double(large) < Double(small) * 1.3 { fail("\(name): bigger text should mean more pages (\(small) → \(large))") }
         if abs(model.progress - progressBefore) > 0.03 { fail("\(name): changing text size lost your place (\(progressBefore) → \(model.progress))") }
         await stage("reader-large", hold: 2)
-        model.settings.fontSize = 19
+        model.settings.fontSize = sizeBefore
         _ = await waitFor(60) { model.paginationDone }
         if model.totalPages != small { fail("\(name): going back to normal size gave \(model.totalPages) pages, not \(small)") }
     }
