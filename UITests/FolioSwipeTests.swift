@@ -75,7 +75,7 @@ final class FolioSwipeTests: XCTestCase {
             app.swipeLeft()
             settle()
             var now = page()?.0 ?? -1
-            if i == 1, now == p, debug == "no drag yet" {
+            if i == 1, now == p, !debug.contains("touch on") {
                 // The simulator sometimes drops the very first synthetic touch before it reaches the app
                 // (the app logs every touch in its window and saw none). Note it and try again.
                 XCTContext.runActivity(named: "First swipe never reached the app; retrying") { _ in }
