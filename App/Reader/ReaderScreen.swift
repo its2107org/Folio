@@ -30,6 +30,25 @@ struct ReaderScreen: View {
                 chrome(theme)
                     .transition(.opacity)
             }
+            if model.offerCatchUp, !model.chromeVisible, model.backLocation == nil {
+                VStack {
+                    Spacer()
+                    Button {
+                        model.offerCatchUp = false
+                        model.askContext = AskContext(term: "", mode: .recap)
+                        model.showAsk = true
+                    } label: {
+                        Label("Catch up on the story so far", systemImage: "sparkles")
+                            .font(.footnote.weight(.semibold))
+                            .padding(.horizontal, 16).padding(.vertical, 10)
+                            .glassEffect(.regular.interactive(), in: .capsule)
+                    }
+                    .tint(theme.fg)
+                    .foregroundStyle(theme.fg)
+                    .padding(.bottom, 54)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
             if let back = model.backLocation, !model.chromeVisible {
                 VStack {
                     Spacer()
@@ -49,6 +68,7 @@ struct ReaderScreen: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: model.chromeVisible)
+        .animation(.easeOut(duration: 0.3), value: model.offerCatchUp)
         .animation(.easeOut(duration: 0.2), value: model.backLocation)
         .statusBarHidden(!model.chromeVisible)
         .persistentSystemOverlays(.hidden)
@@ -57,6 +77,14 @@ struct ReaderScreen: View {
             model.isDark = colorScheme == .dark
             ReaderModel.active = model
             Library.shared.markOpened(model.bookID)
+            if !catchUp, model.daysAway >= 2, !SelfTest.isRunning {
+                Task {
+                    try? await Task.sleep(for: .milliseconds(900))
+                    model.offerCatchUp = true
+                    try? await Task.sleep(for: .seconds(8))
+                    model.offerCatchUp = false
+                }
+            }
             if catchUp {
                 Task {
                     try? await Task.sleep(for: .milliseconds(450))

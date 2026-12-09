@@ -39,7 +39,8 @@ struct AskSheet: View {
                     }
 
                     if !session.working && !session.text.isEmpty {
-                        Text("Based only on the pages you've read, using \(session.engineLabel).")
+                        followUps
+                        Text("Spoiler-free · \(session.engineLabel)")
                             .font(.caption).foregroundStyle(.tertiary)
                     }
                 }
@@ -63,7 +64,10 @@ struct AskSheet: View {
         switch c.mode {
         case .recap: return "The story so far"
         case .lookup: return c.term.count > 40 ? "About this passage" : c.term
-        case .question: return "Your question"
+        case .question:
+            if c.term.hasPrefix("Summarise just the current chapter") { return "This chapter" }
+            if c.term.hasPrefix("List the characters") { return "Characters" }
+            return "Your question"
         }
     }
 
@@ -88,6 +92,30 @@ struct AskSheet: View {
             }
         }
         .padding(.top, 6)
+    }
+
+    private var followUps: some View {
+        let options: [FollowUp] = [
+            FollowUp(label: "Story so far", prompt: ""),
+            FollowUp(label: "This chapter", prompt: "Summarise just the current chapter up to where I am, in a few short bullet points."),
+            FollowUp(label: "Characters", prompt: "List the characters who matter so far, one short line each: who they are and what they've done."),
+        ]
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(options, id: \.label) { option in
+                    let isCurrent = option.prompt.isEmpty ? (current ?? context).mode == .recap : (current ?? context).term == option.prompt
+                    if !isCurrent {
+                        Button(option.label) {
+                            start(option.prompt.isEmpty ? AskContext(term: "", mode: .recap) : AskContext(term: option.prompt, mode: .question))
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .glassEffect(.regular.interactive(), in: .capsule)
+                    }
+                }
+            }
+        }
+        .padding(.top, 4)
     }
 
     private var askBar: some View {
@@ -126,6 +154,8 @@ struct AskSheet: View {
         session.run(c, point: point)
     }
 }
+
+struct FollowUp { let label: String; let prompt: String }
 
 /// Shows the assistant's Markdown nicely: headings, bold, bullet lists.
 struct MarkdownText: View {

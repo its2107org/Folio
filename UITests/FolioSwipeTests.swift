@@ -42,10 +42,11 @@ final class FolioSwipeTests: XCTestCase {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: shots.appendingPathComponent("\(name).png"))
     }
 
-    private func drag(from: CGFloat, to: CGFloat, duration: TimeInterval = 0.05) {
+    /// A deliberate drag: moves at the given speed, then holds still before letting go.
+    private func drag(from: CGFloat, to: CGFloat, speed: CGFloat, hold: TimeInterval) {
         let a = app.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.5))
         let b = app.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.5))
-        a.press(forDuration: duration, thenDragTo: b)
+        a.press(forDuration: 0.1, thenDragTo: b, withVelocity: XCUIGestureVelocity(speed), thenHoldForDuration: hold)
     }
 
     func testPagesTurnOneAtATime() throws {
@@ -81,12 +82,12 @@ final class FolioSwipeTests: XCTestCase {
             p = now
         }
         // Slow drag most of the way: turns the page.
-        drag(from: 0.85, to: 0.2, duration: 0.3)
+        drag(from: 0.85, to: 0.2, speed: 700, hold: 0.3)
         settle()
         XCTAssertEqual(page()?.0, p + step, "A slow long drag should turn one page")
         p = page()?.0 ?? p
         // Small drag: page should spring back.
-        drag(from: 0.6, to: 0.5, duration: 0.4)
+        drag(from: 0.6, to: 0.5, speed: 120, hold: 0.6)
         settle()
         XCTAssertEqual(page()?.0, p, "A small drag shouldn't turn the page")
         // Taps on the right and left edges.
@@ -120,10 +121,18 @@ final class FolioSwipeTests: XCTestCase {
             }
         }
         XCTAssertTrue(crossed, "Never reached the next chapter")
+        XCTAssertTrue(pageLabel.exists, "The book closed while swiping")
         // And back across the chapter boundary.
         app.swipeRight()
         settle()
         XCTAssertEqual(page()?.0, p - step, "Swiping back into the previous chapter should go back one page")
+        // A few more back and forth across the boundary.
+        app.swipeLeft(); settle()
+        XCTAssertEqual(page()?.0, p, "Forward again across the chapter boundary")
+        app.swipeRight(); settle()
+        app.swipeRight(); settle()
+        XCTAssertEqual(page()?.0, p - 2 * step, "Two back across the boundary")
+        XCTAssertTrue(pageLabel.exists, "The book closed while swiping back")
         shot("swipe-4-back-across")
     }
 }

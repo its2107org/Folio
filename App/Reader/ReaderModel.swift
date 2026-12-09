@@ -23,6 +23,9 @@ final class ReaderModel {
     var isDark = false { didSet { if isDark != oldValue { controller?.settingsChanged(layoutChanged: false, restyle: true) } } }
     var theme: ReaderTheme { settings.theme(dark: isDark) }
 
+    /// Days since you last read this book (0 if new), to offer a catch-up.
+    let daysAway: Double
+    var offerCatchUp = false
     var chromeVisible = false
     var chapter = 0
     var screen = 0
@@ -65,6 +68,12 @@ final class ReaderModel {
         self.readingOrder = linear.isEmpty ? Array(publication.spine.indices) : linear
         self.settings = ReaderSettings.saved
         self.exactPages = [:]
+        let st = Library.shared.state(record.id)
+        if let last = st.lastReadAt, st.progress > 0.02 {
+            self.daysAway = Date().timeIntervalSince(last) / 86400
+        } else {
+            self.daysAway = 0
+        }
     }
 
     var library: Library { Library.shared }

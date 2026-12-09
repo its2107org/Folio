@@ -11,8 +11,12 @@ concurrency:
 
 jobs:
   simulator:
-    name: Build for the simulator, read real books and take screenshots
+    name: "${{ matrix.device }}: build, read real books, swipe, screenshot"
     runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad]
     permissions:
       contents: write
     steps:
@@ -30,7 +34,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: testbooks
-          key: testbooks-v1-${{ github.run_id }}
+          key: testbooks-v1-${{ github.run_id }}-${{ matrix.device }}
           restore-keys: testbooks-v1-
       - name: Get test books
         run: |
@@ -40,13 +44,10 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: testbooks
-          key: testbooks-v1-${{ github.run_id }}
-      - name: iPhone check
-        run: scripts/simulator-check.sh iPhone
-      - name: iPad check
-        if: always()
-        run: scripts/simulator-check.sh iPad
-      - name: Publish screenshots to the screenshots branch
+          key: testbooks-v1-${{ github.run_id }}-${{ matrix.device }}
+      - name: ${{ matrix.device }} check
+        run: scripts/simulator-check.sh ${{ matrix.device }}
+      - name: Publish screenshots
         if: always()
         run: |
           set -e
@@ -60,12 +61,12 @@ jobs:
           cp -R /tmp/shots/* .
           git add -A
           git commit -m "Screenshots for ${GITHUB_SHA::7}" --quiet
-          git push -f origin HEAD:screenshots
+          git push -f origin HEAD:screenshots-${{ matrix.device }}
       - name: Keep the build log
         if: failure()
         uses: actions/upload-artifact@v6
         with:
-          name: simulator-check
+          name: simulator-check-${{ matrix.device }}
           retention-days: 3
           path: |
             build.log

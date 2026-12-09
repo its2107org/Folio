@@ -115,8 +115,7 @@ struct AppearanceSheet: View {
             .frame(maxWidth: .infinity)
             Toggle(isOn: $model.settings.autoNight) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Switch to night colours automatically").font(.subheadline)
-                    Text("Follows your phone's dark mode, so it changes at sunset if you've set that up.").font(.caption).foregroundStyle(.secondary)
+                    Text("Night colours in Dark Mode").font(.subheadline)
                 }
             }
         }

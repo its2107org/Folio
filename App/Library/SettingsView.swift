@@ -19,8 +19,6 @@ struct SettingsView: View {
                 assistantSection
                 Section("Reading") {
                     LabeledContent("Your usual pace", value: "\(Int(library.overallWPM.rounded())) words a minute")
-                    Text("Time-left estimates learn from how fast you read each book, and update as you go.")
-                        .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section {
                     LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
@@ -58,7 +56,7 @@ struct SettingsView: View {
             if !sync.status.isEmpty && sync.status != "Syncing…" {
                 Text(sync.status)
             } else {
-                Text("Pick the same iCloud Drive folder on each device (for example, make a folder called Folio). Books, your place, highlights and reading pace then stay the same on both. You can also drop book files into that folder from a Mac.")
+                Text("Choose the same iCloud Drive folder on iPhone and iPad.")
             }
         }
     }
@@ -93,10 +91,7 @@ struct SettingsView: View {
     }
 
     private var assistantFooter: String {
-        var s = "“Catch me up” and “Who is…?” only ever use the pages up to where you are, so nothing is spoiled. "
-        if !LocalModel.isAvailable { s += LocalModel.unavailableReason + " " }
-        s += "Chapter notes make catch-ups instant; they're made quietly as you finish each chapter."
-        return s
+        LocalModel.isAvailable || hasKey ? "Uses only the pages you've read." : LocalModel.unavailableReason
     }
 
     private func saveKey() {

@@ -114,12 +114,11 @@ struct LibraryView: View {
         .fullScreenCover(item: $app.reading) { opened in
             if let p = opened.publication {
                 ReaderScreen(record: opened.record, publication: p, catchUp: opened.catchUp)
-                    .navigationTransition(.zoom(sourceID: app.zoomSource ?? opened.id, in: zoom))
+                    .interactiveDismissDisabled()
             }
         }
         .fullScreenCover(item: $app.listening) { record in
             AudiobookScreen(record: record)
-                .navigationTransition(.zoom(sourceID: app.zoomSource ?? record.id, in: zoom))
         }
     }
 
@@ -203,15 +202,11 @@ struct LibraryView: View {
         VStack(spacing: 14) {
             Image(systemName: "books.vertical").font(.system(size: 44, weight: .light)).foregroundStyle(.secondary)
             Text("No books yet").font(.title3.weight(.semibold))
-            Text("Add EPUB or Kindle files (AZW3, MOBI, AZW) or audiobooks. You can also share a file to Folio from any app.")
+            Text("EPUB, Kindle and audiobook files.")
                 .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
             Button { importing = true } label: { Label("Add books", systemImage: "plus").padding(.horizontal, 8) }
                 .buttonStyle(.glassProminent)
                 .padding(.top, 4)
-            if !sync.isOn {
-                Button("Already using Folio on another device?") { app.showSettings = true }
-                    .font(.footnote)
-            }
         }
         .frame(maxWidth: 360)
         .frame(maxWidth: .infinity)

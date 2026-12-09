@@ -26,9 +26,16 @@ get https://www.gutenberg.org/ebooks/2701.epub.noimages c-moby-dick.epub
 get https://www.gutenberg.org/ebooks/84.kindle.images d-frankenstein.mobi
 [ -f e-frankenstein-old.mobi ] || get https://www.gutenberg.org/ebooks/84.epub3.images frankenstein-source.epub
 
-# Carefully made modern EPUB and Kindle files (Standard Ebooks), like commercial books.
-get "https://standardebooks.org/ebooks/jane-austen/persuasion/downloads/jane-austen_persuasion.epub?source=download" h-persuasion-se.epub
-get "https://standardebooks.org/ebooks/jane-austen/persuasion/downloads/jane-austen_persuasion.azw3?source=download" i-persuasion-se.azw3
+# Carefully made modern EPUBs (Standard Ebooks), styled like commercial books: dedications, epigraphs, title pages.
+se_book() { # repo, file
+  [ -s "$2" ] && { echo "have $2"; return 0; }
+  rm -rf se-src && git clone -q --depth 1 "https://github.com/standardebooks/$1" se-src || { echo "::warning::Couldn't get $1"; return 1; }
+  ( cd se-src/src && rm -f "../../$2" && zip -q -X -0 "../../$2" mimetype && zip -q -X -r -9 "../../$2" META-INF epub ) && echo "made $2"
+  rm -rf se-src
+}
+se_book f-scott-fitzgerald_the-great-gatsby h-great-gatsby-se.epub
+se_book jane-austen_persuasion i-persuasion-se.epub
+rm -f h-persuasion-se.epub i-persuasion-se.azw3
 
 # Old-style MOBI (the kind many older downloads are), made with Calibre if it's available.
 CONVERT=/Applications/calibre.app/Contents/MacOS/ebook-convert

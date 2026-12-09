@@ -68,7 +68,7 @@ struct ContentsSheet: View {
         return Group {
             if list.isEmpty {
                 ContentUnavailableView("No highlights yet", systemImage: "highlighter",
-                                       description: Text("Press and hold on any words, then tap Highlight."))
+                                       description: Text("Press and hold text to highlight."))
             } else {
                 List {
                     ForEach(list) { h in

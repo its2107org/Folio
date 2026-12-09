@@ -787,7 +787,7 @@ final class ReaderController: UIViewController {
     func selectionMenu() -> [UIMenuElement] {
         [
             UIAction(title: "Highlight", image: UIImage(systemName: "highlighter")) { [weak self] _ in self?.highlightSelection() },
-            UIAction(title: "Ask Folio", image: UIImage(systemName: "sparkles")) { [weak self] _ in self?.askAboutSelection() },
+            UIAction(title: "Ask About This", image: UIImage(systemName: "sparkles")) { [weak self] _ in self?.askAboutSelection() },
             UIAction(title: "Find in Book", image: UIImage(systemName: "magnifyingglass")) { [weak self] _ in self?.searchSelection() }
         ]
     }
