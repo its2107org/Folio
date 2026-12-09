@@ -251,6 +251,7 @@ enum SelfTest {
             lines += (r["lines"] as? Int) ?? 0
             pages += (r["screens"] as? Int) ?? 0
             if b > 0, samples.count < 6 {
+                if samples.count < 2, let d = await pane.js("return window.folio.diag();") as? String { samples.append("diag \(c): " + d) }
                 samples.append("chapter \(c) (\(model.publication.chapterTitle(for: c) ?? "")): \(b) bad lines, e.g. \((r["samples"] as? [String])?.first ?? "")")
             }
         }

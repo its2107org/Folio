@@ -422,6 +422,15 @@ mark.folio-find { background: ${s.find} !important; color: inherit !important; b
       return new Promise(res => ready(() => res(settle())));
     },
     screens,
+    // What WebKit actually did with the page box (for the self-test report).
+    diag() {
+      const r = document.documentElement, b = document.body, cs = getComputedStyle(r), bs = b ? getComputedStyle(b) : {};
+      const sheets = Array.from(document.styleSheets).map(x => (x.ownerNode && x.ownerNode.id || (x.href || '').split('/').pop() || 'inline') + (x.disabled ? '(off)' : '')).join(',');
+      return `inner ${innerWidth}x${innerHeight} vv ${window.visualViewport ? Math.round(visualViewport.width) + 'x' + Math.round(visualViewport.height) : '-'} ` +
+        `root ${r.tagName} ns ${r.namespaceURI} type ${document.contentType} cols ${cs.columnCount}/${cs.columnWidth} h ${cs.height} w ${cs.width} ov ${cs.overflow} ` +
+        `rootSW ${r.scrollWidth} rootSH ${r.scrollHeight} body ${bs.display} h ${bs.height} cols ${bs.columnCount} SW ${b && b.scrollWidth} SH ${b && b.scrollHeight} ` +
+        `fix ${fixLevel} styleIn ${styleEl && styleEl.parentNode ? styleEl.parentNode.tagName : 'none'} sheets ${sheets}`;
+    },
     // Every line of text in the chapter, checked against its page: nothing below the text area (where the
     // page number sits), above the top, or straddling two pages. Used by the self-test on every page.
     layoutProblems() {
