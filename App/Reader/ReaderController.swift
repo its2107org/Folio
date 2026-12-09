@@ -646,7 +646,6 @@ final class ReaderController: UIViewController {
         if rememberBack {
             model.flushState()
             model.backLocation = model.state.locator
-            backLanding = nil
             backTimer?.cancel()
             let t = DispatchWorkItem { [weak self] in self?.model.backLocation = nil }
             backTimer = t
@@ -686,7 +685,6 @@ final class ReaderController: UIViewController {
         }
     }
 
-    private var backLanding: (Int, Int)?
     private var backTimer: DispatchWorkItem?
 
     func goBack() {
@@ -781,14 +779,6 @@ final class ReaderController: UIViewController {
             Task { @MainActor in
                 let anchor = await pane.js("return window.folio.currentAnchor();") as? String
                 self.model.pageSettled(chapter: pane.chapter, screen: screen, screens: pane.screens, anchor: anchor)
-                // Turning a page after a jump means you've moved on: hide "Back to where you were".
-                if self.model.backLocation != nil, !self.transitioning {
-                    if let landing = self.backLanding {
-                        if landing.0 != pane.chapter || landing.1 != screen { self.model.backLocation = nil; self.backTimer?.cancel() }
-                    } else {
-                        self.backLanding = (pane.chapter, screen)
-                    }
-                }
                 self.updateLabels()
             }
         }
