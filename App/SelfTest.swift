@@ -167,6 +167,9 @@ enum SelfTest {
             }
             if model.currentPage <= pageBefore { fail("\(name): turning pages didn't move forward (\(pageBefore) → \(model.currentPage))") }
             info["pageAfterTurns"] = model.currentPage
+            let hy = model.controller?.currentPaneHyphenation ?? ""
+            info["hyphenation"] = hy
+            if model.settings.hyphenate && hy == "no" { fail("\(name): long words aren't being hyphenated") }
             if index == 0 { await stage("reader") } else { await stage("reader-\(index)", hold: 2) }
 
             if index == 0 {

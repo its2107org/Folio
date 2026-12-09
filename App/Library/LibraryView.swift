@@ -114,7 +114,6 @@ struct LibraryView: View {
         .fullScreenCover(item: $app.reading) { opened in
             if let p = opened.publication {
                 ReaderScreen(record: opened.record, publication: p, catchUp: opened.catchUp)
-                    .interactiveDismissDisabled()
             }
         }
         .fullScreenCover(item: $app.listening) { record in

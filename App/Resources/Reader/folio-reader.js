@@ -31,6 +31,7 @@
 @font-face { font-family: 'Atkinson Hyperlegible Next'; src: url('folio-app://fonts/AtkinsonHyperlegibleNext.ttf'); font-style: normal; font-weight: 200 800; }
 @font-face { font-family: 'Atkinson Hyperlegible Next'; src: url('folio-app://fonts/AtkinsonHyperlegibleNext-Italic.ttf'); font-style: italic; font-weight: 200 800; }
 :root:root:root {
+  -webkit-locale: "${s.lang || 'en'}";
   margin: 0 !important; padding: 0 !important;
   height: 100vh !important; max-height: none !important;
   width: 100vw !important; max-width: none !important;
@@ -115,7 +116,13 @@ mark.folio-find { background: ${s.find} !important; color: inherit !important; b
     styleEl.textContent = css(s);
     // Last in <head> wins over the book's own styles.
     (document.head || document.documentElement).appendChild(styleEl);
-    if (!document.documentElement.getAttribute('lang') && s.lang) document.documentElement.setAttribute('lang', s.lang);
+    // Hyphenation needs the language; XHTML books only count xml:lang, so set both, on html and body.
+    const lang = document.documentElement.getAttribute('lang') || document.documentElement.getAttributeNS('http://www.w3.org/XML/1998/namespace', 'lang') || s.lang || 'en';
+    for (const el of [document.documentElement, document.body]) {
+      if (!el) continue;
+      el.setAttribute('lang', lang);
+      try { el.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:lang', lang); } catch (e) {}
+    }
     if (s.publisher) {
       // Keep the book's own typeface, but still our colours and pagination.
     }
@@ -349,7 +356,20 @@ mark.folio-find { background: ${s.find} !important; color: inherit !important; b
     }
     const n = screens();
     root.style.setProperty('min-width', (n * window.innerWidth) + 'px', 'important');
-    return { screens: n, width: window.innerWidth, height: window.innerHeight, fix: fixLevel, overflow: overflowsPage() };
+    return { screens: n, width: window.innerWidth, height: window.innerHeight, fix: fixLevel, overflow: overflowsPage(), hyphens: hyphenCheck() };
+  }
+
+  // Whether long words in this chapter's paragraphs can actually be hyphenated.
+  function hyphenCheck() {
+    const p = Array.from(document.body.querySelectorAll('p')).find(x => (x.textContent || '').length > 200);
+    if (!p) return 'none';
+    const probe = document.createElement('span');
+    probe.textContent = 'incomprehensibilities';
+    probe.style.cssText = 'display:block;width:4em;position:absolute;visibility:hidden;left:-9999px;top:0;';
+    p.appendChild(probe);
+    const lines = Math.round(probe.getBoundingClientRect().height / (parseFloat(getComputedStyle(probe).lineHeight) || 20));
+    p.removeChild(probe);
+    return lines >= 2 ? 'yes' : 'no';
   }
 
   function whenSized(cb) {

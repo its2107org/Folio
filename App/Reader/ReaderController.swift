@@ -62,6 +62,8 @@ final class ChapterPane: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
     /// How much the book's own styling had to be overridden to page properly (0 none, 2 most), and whether text still runs off the page.
     var fixLevel = 0
     var overflows = false
+    /// "yes" if long words in this chapter can break with a hyphen, "no" if not, "none" if there's no long paragraph.
+    var hyphenation = ""
     /// The furthest the page can scroll, from Folio's own count (the web view's idea can lag behind).
     var maxOffset: CGFloat { CGFloat(max(0, screens - 1)) * pageWidth }
     var currentScreen: Int { Int((view.scrollView.contentOffset.x / pageWidth).rounded()) }
@@ -125,6 +127,7 @@ final class ChapterPane: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
         screens = max(1, (result?["screens"] as? Int) ?? Int((result?["screens"] as? Double) ?? 1))
         fixLevel = (result?["fix"] as? Int) ?? 0
         overflows = (result?["overflow"] as? Bool) ?? false
+        hyphenation = result?["hyphens"] as? String ?? ""
         let wasReady = isReady
         isReady = true
         if !wasReady {
@@ -872,6 +875,7 @@ final class ReaderController: UIViewController {
     // MARK: - Used by the paginator and the assistant
 
     var currentPaneOverflows: Bool { current.overflows }
+    var currentPaneHyphenation: String { current.hyphenation }
     var allPanes: [ChapterPane] { panes }
     var currentPane: ChapterPane { current }
 
