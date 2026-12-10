@@ -1,0 +1,325 @@
+{
+  "books" : [
+    {
+      "author" : "A. Test Author",
+      "chapters" : 10,
+      "contents" : 5,
+      "coverHTML" : "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"no\"?>\n<!DOCTYPE html PUBLIC \"-\/\/W3C\/\/DTD XHTML 1.1\/\/EN\"\n  \"http:\/\/www.w3.org\/TR\/xhtml11\/DTD\/xhtml11.dtd\">\n\n<html xmlns=\"http:\/\/www.w3.org\/1999\/xhtml\" xml:lang=\"en\">\n<head>\n  <title>Cover<\/title>\n  <link href=\"..\/Styles\/epl.css\" rel=\"stylesheet\" type=\"text\/css\" \/>\n  <link href=\"..\/Styles\/style.css\" rel=\"stylesheet\" type=\"text\/css\" \/>\n<\/head>\n\n<body>\n  <div class=\"cubierta\"><img alt=\"\" src=\"..\/Images\/cover.png\" style=\"height: 100%; max-width: 100%;\" \/><\/div>\n<\/body>\n<\/html>",
+      "file" : "0-library-style.epub",
+      "firstHTML" : "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"no\"?>\n<!DOCTYPE html PUBLIC \"-\/\/W3C\/\/DTD XHTML 1.1\/\/EN\"\n  \"http:\/\/www.w3.org\/TR\/xhtml11\/DTD\/xhtml11.dtd\">\n\n<html xmlns=\"http:\/\/www.w3.org\/1999\/xhtml\" xml:lang=\"en\">\n<head>\n  <title>Tower of Babylon<\/title>\n  <link href=\"..\/Styles\/epl.css\" rel=\"stylesheet\" type=\"text\/css\" \/>\n  <link href=\"..\/Styles\/style.css\" rel=\"stylesheet\" type=\"text\/css\" \/>\n<\/head>\n\n<body>\n  <h1 class=\"normal izquierda\">Tower of Babylon<\/h1>\n\n  <p><span class=\"capital\">A<\/span> Said gloves my nothing can must the i it it face around it off of. My motion people against feels gloves but ice my now nothing not the to; Have pharmaceutical said i to remember it of lungs pound co",
+      "firstWords" : "Tower of Babylon\nA Said gloves my nothing can must the i it it face around it off of. My motion people against feels gloves but ice my now nothing not the to; H",
+      "format" : "epub",
+      "hasCover" : true,
+      "hyphenation" : "yes",
+      "importMs" : 327,
+      "pageAfterTurns" : 7,
+      "pageCheck" : "265 pages, 6744 lines checked, 0 bad",
+      "pageCheck24" : "468 pages, 9008 lines checked, 0 bad",
+      "pages" : 265,
+      "pagesAt26" : 560,
+      "paginateMs" : 9514,
+      "restyledChapters" : [
+
+      ],
+      "spineSample" : [
+        "OEBPS\/Text\/cubierta.xhtml 0w",
+        "OEBPS\/Text\/sinopsis.xhtml 67w",
+        "OEBPS\/Text\/titulo.xhtml 6w",
+        "OEBPS\/Text\/info.xhtml 95w"
+      ],
+      "start" : "OEBPS\/Text\/sinopsis.xhtml",
+      "title" : "Library Style Stories",
+      "words" : 45696
+    },
+    {
+      "author" : "A Test Author",
+      "chapters" : 10,
+      "contents" : 8,
+      "coverHTML" : "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http:\/\/www.w3.org\/1999\/xhtml\" xmlns:epub=\"http:\/\/www.idpf.org\/2007\/ops\" lang=\"en\" xml:lang=\"en\">\n<head><title>Cover<\/title><link rel=\"stylesheet\" type=\"text\/css\" href=\"style.css\"\/><\/head>\n<body class=\"cover\">\n<div><svg xmlns=\"http:\/\/www.w3.org\/2000\/svg\" xmlns:xlink=\"http:\/\/www.w3.org\/1999\/xlink\" version=\"1.1\" width=\"100%\" height=\"100%\" viewBox=\"0 0 600 900\" preserveAspectRatio=\"xMidYMid meet\"><rect width=\"600\" height=\"900\" fill=\"#234\"\/><text x=\"300\" y=\"450\" fill=\"#fff\" font-size=\"60\" text-anchor=\"middle\">COVER<\/text><\/svg><\/div>\n<\/body><\/html>",
+      "file" : "0-tough-publisher.epub",
+      "firstHTML" : "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http:\/\/www.w3.org\/1999\/xhtml\" xmlns:epub=\"http:\/\/www.idpf.org\/2007\/ops\" lang=\"en\" xml:lang=\"en\">\n<head><title>Chapter 1: Plain<\/title><link rel=\"stylesheet\" type=\"text\/css\" href=\"style.css\"\/><\/head>\n<body class=\"book\">\n<section epub:type=\"chapter\"><h2 class=\"ch-title\">Chapter 1: Plain<\/h2>\n<p class=\"noindent\"><span class=\"dropcap\">W<\/span>In before buyer the and who and carried. City loaded the lower the the it travelled, Ingots men close it walked that the caravans their sun leading leading. Loaded the of loaded buyer and sun plain beside for had ingots months miners their of. His beside valley vault bricks loaded of down o",
+      "firstWords" : "Chapter 1: Plain\nWIn before buyer the and who and carried. City loaded the lower the the it travelled, Ingots men close it walked that the caravans their sun le",
+      "format" : "epub",
+      "hasCover" : false,
+      "hyphenation" : "yes",
+      "importMs" : 134,
+      "pageAfterTurns" : 7,
+      "pageCheck" : "98 pages, 2476 lines checked, 0 bad",
+      "pages" : 98,
+      "paginateMs" : 4130,
+      "restyledChapters" : [
+        "4:1",
+        "5:1",
+        "7:1"
+      ],
+      "spineSample" : [
+        "OEBPS\/cover.xhtml 1w",
+        "OEBPS\/title.xhtml 6w",
+        "OEBPS\/dedication.xhtml 8w",
+        "OEBPS\/ch1.xhtml 1980w"
+      ],
+      "start" : "OEBPS\/ch1.xhtml",
+      "title" : "Tough Publisher Styles",
+      "words" : 14747
+    },
+    {
+      "author" : "Arthur Conan Doyle",
+      "chapters" : 15,
+      "contents" : 18,
+      "coverHTML" : "\n<!DOCTYPE html>\n<html xmlns=\"http:\/\/www.w3.org\/1999\/xhtml\" xmlns:epub=\"http:\/\/www.idpf.org\/2007\/ops\" lang=\"en\">\n  <head>\n    <title>\"Cover\"<\/title>\n    <link href=\"pgepub.css\" rel=\"stylesheet\"\/>\n  <\/head>\n<body class=\"x-ebookmaker-coverpage\">\n  <div class=\"x-ebookmaker-cover\">\n    <svg xmlns=\"http:\/\/www.w3.org\/2000\/svg\" height=\"100%\" preserveAspectRatio=\"xMidYMid meet\" version=\"1.1\" viewBox=\"0 0 668 1000\" width=\"100%\" xmlns:xlink=\"http:\/\/www.w3.org\/1999\/xlink\">\n      <image width=\"668\" height=\"1000\" xlink:href=\"2480526364673988622_cover.jpg\"\/>\n    <\/svg>\n  <\/div>\n<\/body>\n<\/html>        \n",
+      "file" : "a-sherlock-holmes.epub",
+      "firstHTML" : "<?xml version='1.0' encoding='utf-8'?>\n\n<html xmlns=\"http:\/\/www.w3.org\/1999\/xhtml\" xmlns:epub=\"http:\/\/www.idpf.org\/2007\/ops\" lang=\"en\">\n<head>\n<meta charset=\"utf-8\"\/><title>The Adventures of Sherlock Holmes<\/title>\n<link href=\"2480526364673988622_cover.jpg\" rel=\"icon\" type=\"image\/x-cover\" id=\"id-4839261622849549641\"\/>\n\n<link href=\"0.css\" rel=\"stylesheet\" type=\"text\/css\"\/>\n<link href=\"1.css\" rel=\"stylesheet\" type=\"text\/css\"\/>\n<link href=\"pgepub.css\" rel=\"stylesheet\" type=\"text\/css\"\/>\n<meta name=\"generator\" content=\"Ebookmaker 0.14.6 by Project Gutenberg\"\/>\n<\/head>\n<body class=\"x-ebookmaker x-ebookmaker-3\"><header class=\"pg-boilerplate pgheader\" id=\"pg-header\" lang=\"en\"><h2 id=\"pg-header-headi",
+      "firstWords" : "The Project Gutenberg eBook of The Adventures of Sherlock Holmes\nThis eBook is for the use of anyone anywhere in the United States and most other parts of the w",
+      "format" : "epub",
+      "hasCover" : true,
+      "hyphenation" : "yes",
+      "importMs" : 841,
+      "pageAfterTurns" : 156,
+      "pageCheck" : "640 pages, 16338 lines checked, 0 bad",
+      "pages" : 640,
+      "paginateMs" : 8882,
+      "restyledChapters" : [
+
+      ],
+      "spineSample" : [
+        "OEBPS\/wrap0000.xhtml 0w",
+        "OEBPS\/2833362649115037772_1661-h-0.htm.xhtml 243w",
+        "OEBPS\/2833362649115037772_1661-h-1.htm.xhtml 8526w",
+        "OEBPS\/2833362649115037772_1661-h-2.htm.xhtml 9109w"
+      ],
+      "start" : "none",
+      "title" : "The Adventures of Sherlock Holmes",
+      "words" : 107575
+    },
+    {
+      "author" : "Arthur Conan Doyle",
+      "chapters" : 19,
+      "contents" : 18,
+      "coverHTML" : "\n<html xmlns=\"http:\/\/www.w3.org\/1999\/xhtml\" lang=\"en\">\n  <head>\n    <title>\"Cover\"<\/title>\n    <meta http-equiv=\"Content-Type\" content=\"text\/html; charset=utf-8\"\/>\n  <link rel=\"stylesheet\" type=\"text\/css\" href=\"..\/styles\/flow2.css\"\/>\n<link rel=\"stylesheet\" type=\"text\/css\" href=\"..\/styles\/flow1.css\"\/>\n<\/head>\n  <body class=\"x-ebookmaker-coverpage\" aid=\"0\">\n  <div class=\"x-ebookmaker-cover\" id=\"calibre_pb_0\" aid=\"1\">\n    <img src=\"..\/styles\/flow4.svg\"\/>\n  <\/div>\n<\/body>\n<\/html>\n",
+      "file" : "b-sherlock-holmes.azw3",
+      "firstHTML" : "\n<html xmlns=\"http:\/\/www.w3.org\/1999\/xhtml\" lang=\"en\">\n  <head>\n    <title>I.\nA SCANDAL IN BOHEMIA<\/title>\n    <link href=\"2480526364673988622_cover.jpg\" rel=\"icon\" type=\"image\/x-cover\" id=\"id-4839261622849549641\" aid=\"3Q280\"\/>\n    <meta name=\"generator\" content=\"Ebookmaker 0.14.6 by Project Gutenberg\"\/>\n    <meta http-equiv=\"Content-Type\" content=\"text\/html; charset=utf-8\"\/>\n  <link rel=\"stylesheet\" type=\"text\/css\" href=\"..\/styles\/flow2.css\"\/>\n<link rel=\"stylesheet\" type=\"text\/css\" href=\"..\/styles\/flow1.css\"\/>\n<\/head>\n  <body class=\"x-ebookmaker\" aid=\"3Q281\"><div class=\"chapter\" id=\"pgepubid00002\" aid=\"3Q282\">\n<a id=\"kp4_0\"><\/a><h2 class=\"calibre15\" id=\"calibre_pb_1\" aid=\"3Q283\"><a id=\"kp4_",
+      "firstWords" : "I.\nA SCANDAL IN BOHEMIA\nI.\nTo Sherlock Holmes she is always the woman. I have seldom heard him mention her under any other name. In his eyes she eclipses and pr",
+      "format" : "azw3",
+      "hasCover" : true,
+      "hyphenation" : "yes",
+      "importMs" : 764,
+      "pageAfterTurns" : 115,
+      "pageCheck" : "641 pages, 16303 lines checked, 0 bad",
+      "pages" : 641,
+      "paginateMs" : 7321,
+      "restyledChapters" : [
+
+      ],
+      "spineSample" : [
+        "text\/part0000.html 0w",
+        "text\/part0001.html 165w",
+        "text\/part0002.html 4w",
+        "text\/part0003.html 74w"
+      ],
+      "start" : "none",
+      "title" : "The Adventures of Sherlock Holmes",
+      "words" : 107665
+    },
+    {
+      "author" : "Herman Melville",
+      "chapters" : 28,
+      "contents" : 145,
+      "coverHTML" : "<?xml version=\"1.0\"?><!DOCTYPE html PUBLIC '-\/\/W3C\/\/DTD XHTML 1.1\/\/EN' 'http:\/\/www.w3.org\/TR\/xhtml11\/DTD\/xhtml11.dtd'>\n<html xmlns=\"http:\/\/www.w3.org\/1999\/xhtml\" lang=\"en\">\n  <head>\n    <title>\"Cover\"<\/title>\n    <link href=\"pgepub.css\" rel=\"stylesheet\"\/>\n  <\/head>\n  <body>\n    <div style=\"text-align: center\">\n      <img src=\"2296071534275781326_cover.jpg\" alt=\"\" class=\"x-ebookmaker-cover\" \/>\n      \n    <\/div>\n  <\/body>\n<\/html>",
+      "file" : "c-moby-dick.epub",
+      "firstHTML" : "<?xml version='1.0' encoding='utf-8'?>\n<!DOCTYPE html PUBLIC '-\/\/W3C\/\/DTD XHTML 1.1\/\/EN' 'http:\/\/www.w3.org\/TR\/xhtml11\/DTD\/xhtml11.dtd'>\n<html xmlns=\"http:\/\/www.w3.org\/1999\/xhtml\" xmlns:epub=\"http:\/\/www.idpf.org\/2007\/ops\" xml:lang=\"en\"><head>\n  <title>\n      MOBY-DICK;\n\nor, THE WHALE.\n    <\/title>\n<link href=\"2296071534275781326_cover.jpg\" rel=\"icon\" type=\"image\/x-cover\" id=\"id-4131164016453708553\"\/>\n\n\n  <link href=\"0.css\" rel=\"stylesheet\" type=\"text\/css\"\/>\n<link href=\"pgepub.css\" rel=\"stylesheet\" type=\"text\/css\"\/>\n<meta name=\"generator\" content=\"Ebookmaker 0.14.6 by Project Gutenberg\"\/>\n<\/head>\n  <body class=\"x-ebookmaker x-ebookmaker-2\"><div class=\"pg-boilerplate pgheader header\" id=\"pg-he",
+      "firstWords" : "The Project Gutenberg eBook of Moby Dick; Or, The Whale\nThis eBook is for the use of anyone anywhere in the United States and most other parts of the world at n",
+      "format" : "epub",
+      "hasCover" : true,
+      "hyphenation" : "yes",
+      "importMs" : 1796,
+      "pageAfterTurns" : 411,
+      "pageCheck" : "1328 pages, 46301 lines checked, 0 bad",
+      "pages" : 1328,
+      "paginateMs" : 10433,
+      "restyledChapters" : [
+
+      ],
+      "spineSample" : [
+        "OEBPS\/wrap0000.html 0w",
+        "OEBPS\/8951984864809045623_2701-h-0.htm.html 4479w",
+        "OEBPS\/8951984864809045623_2701-h-1.htm.html 9400w",
+        "OEBPS\/8951984864809045623_2701-h-2.htm.html 8639w"
+      ],
+      "start" : "none",
+      "title" : "Moby Dick; Or, The Whale",
+      "words" : 215845
+    },
+    {
+      "author" : "Mary Wollstonecraft Shelley",
+      "chapters" : 34,
+      "contents" : 32,
+      "coverHTML" : "ify\"><b>Title<\/b>: Frankenstein; or, The modern Prometheus<\/p><p height=\"3pt\" width=\"1em\" align=\"justify\"><b>Author<\/b>: Mary Wollstonecraft Shelley<\/p><br><\/br><p height=\"3pt\" width=\"1em\" align=\"justify\"><b>Release date<\/b>: October 1, 1993 [eBook #84]<br><\/br> Most recently updated: February 10, 2026<\/p><p height=\"3pt\" width=\"1em\" align=\"justify\"><b>Language<\/b>: English<\/p><p height=\"3pt\" width=\"1em\" align=\"justify\"><b>Other information and formats<\/b>: <a href=\"https:\/\/www.gutenberg.org\/ebooks\/84\"><u>www.gutenberg.org\/ebooks\/84<\/u><\/a><\/p><p height=\"3pt\" width=\"1em\" align=\"justify\"><b>Credits<\/b>: Judith Boss, Christy Phillips, Lynn Hanninen and David Meltzer. HTML version by Al Haines.<br><\/br> Further corrections by Menno de Leeuw.<\/p><p height=\"3pt\" width=\"0pt\" align=\"justify\"> *** START OF THE PROJECT GUTENBERG EBOOK FRANKENSTEIN; OR, THE MODERN PROMETHEUS *** <\/p>\n<\/body><\/html>",
+      "file" : "d-frankenstein.mobi",
+      "firstHTML" : "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"\/><title><\/title><\/head><body class=\"folio-mobi\">\n<a id=\"fp5612\"><\/a><p height=\"5em\" width=\"0pt\" align=\"center\"><font size=\"5\">Letter 1<\/font><\/p><p height=\"1em\" width=\"1em\" align=\"center\"> <i>To Mrs. Saville, England.<\/i> <\/p><p height=\"1em\" width=\"1em\" align=\"right\"> St. Petersburgh, Dec. 11th, 17—. <\/p><p height=\"1em\" width=\"1em\" align=\"justify\"> You will rejoice to hear that no disaster has accompanied the commencement of an enterprise which you have regarded with such evil forebodings. I arrived here yesterday, and my first task is to assure my dear sister of my welfare and increasing confidence in the success of my undertaking. <\/p><p he",
+      "firstWords" : "Letter 1\nTo Mrs. Saville, England.\nSt. Petersburgh, Dec. 11th, 17—.\nYou will rejoice to hear that no disaster has accompanied the commencement of an enterprise ",
+      "format" : "mobi",
+      "hasCover" : true,
+      "hyphenation" : "yes",
+      "importMs" : 1134,
+      "pageAfterTurns" : 101,
+      "pageCheck" : "514 pages, 12608 lines checked, 0 bad",
+      "pages" : 514,
+      "paginateMs" : 6882,
+      "restyledChapters" : [
+
+      ],
+      "spineSample" : [
+        "text\/part0000.html 156w",
+        "text\/part0001.html 10w",
+        "text\/part0002.html 57w",
+        "text\/part0003.html 1200w"
+      ],
+      "start" : "none",
+      "title" : "Frankenstein; or, The modern Prometheus",
+      "words" : 78176
+    },
+    {
+      "author" : "Mary Wollstonecraft Shelley",
+      "chapters" : 34,
+      "contents" : 32,
+      "coverHTML" : "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"\/><title><\/title><\/head><body class=\"folio-mobi\">\n<p height=\"0pt\" width=\"0pt\" align=\"center\"><img src=\"..\/res\/3.jpg\" align=\"baseline\" width=\"1600\" height=\"1200\"><\/img><span bgcolor=\"#808080\"> <\/span><\/p>\n<\/body><\/html>",
+      "file" : "e-frankenstein-old.mobi",
+      "firstHTML" : "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"\/><title><\/title><\/head><body class=\"folio-mobi\">\n<a id=\"fp5772\"><\/a><p height=\"5em\" width=\"0pt\" align=\"center\"><font size=\"5\">Letter 1<\/font><\/p><p height=\"1em\" width=\"1em\" align=\"center\"> <i>To Mrs. Saville, England.<\/i> <\/p><p height=\"1em\" width=\"1em\" align=\"right\"> St. Petersburgh, Dec. 11th, 17—. <\/p><p height=\"1em\" width=\"1em\" align=\"justify\"> You will rejoice to hear that no disaster has accompanied the commencement of an enterprise which you have regarded with such evil forebodings. I arrived here yesterday, and my first task is to assure my dear sister of my welfare and increasing confidence in the success of my undertaking. <\/p><p he",
+      "firstWords" : "Letter 1\nTo Mrs. Saville, England.\nSt. Petersburgh, Dec. 11th, 17—.\nYou will rejoice to hear that no disaster has accompanied the commencement of an enterprise ",
+      "format" : "mobi",
+      "hasCover" : true,
+      "hyphenation" : "yes",
+      "importMs" : 992,
+      "pageAfterTurns" : 101,
+      "pageCheck" : "514 pages, 12617 lines checked, 0 bad",
+      "pages" : 514,
+      "paginateMs" : 6507,
+      "restyledChapters" : [
+
+      ],
+      "spineSample" : [
+        "text\/part0000.html 0w",
+        "text\/part0001.html 166w",
+        "text\/part0002.html 57w",
+        "text\/part0003.html 1200w"
+      ],
+      "start" : "none",
+      "title" : "Frankenstein; or, The modern Prometheus",
+      "words" : 78176
+    },
+    {
+      "author" : "Mary Wollstonecraft Shelley",
+      "chapters" : 34,
+      "contents" : 32,
+      "coverHTML" : "\n<html xmlns=\"http:\/\/www.w3.org\/1999\/xhtml\" lang=\"en\">\n  <head>\n    <title>\"Cover\"<\/title>\n    <meta http-equiv=\"Content-Type\" content=\"text\/html; charset=utf-8\"\/>\n  <link rel=\"stylesheet\" type=\"text\/css\" href=\"..\/styles\/flow2.css\"\/>\n<link rel=\"stylesheet\" type=\"text\/css\" href=\"..\/styles\/flow1.css\"\/>\n<\/head>\n  <body class=\"x-ebookmaker-coverpage\" aid=\"0\">\n  <div class=\"x-ebookmaker-cover\" id=\"calibre_pb_0\" aid=\"1\">\n    <img src=\"..\/styles\/flow4.svg\"\/>\n  <\/div>\n<\/body>\n<\/html>\n",
+      "file" : "f-frankenstein-calibre.azw3",
+      "firstHTML" : "\n<html xmlns=\"http:\/\/www.w3.org\/1999\/xhtml\" lang=\"en\">\n  <head>\n    <title>Letter 1<\/title>\n    <link href=\"2559625808519413964_cover.jpg\" rel=\"icon\" type=\"image\/x-cover\" id=\"id-5512794286069817433\" aid=\"2RHM0\"\/>\n    <meta name=\"generator\" content=\"Ebookmaker 0.14.6 by Project Gutenberg\"\/>\n    <meta http-equiv=\"Content-Type\" content=\"text\/html; charset=utf-8\"\/>\n  <link rel=\"stylesheet\" type=\"text\/css\" href=\"..\/styles\/flow2.css\"\/>\n<link rel=\"stylesheet\" type=\"text\/css\" href=\"..\/styles\/flow1.css\"\/>\n<\/head>\n  <body class=\"x-ebookmaker\" aid=\"2RHM1\"><a id=\"kp3_0\"><\/a><div class=\"chapter\" id=\"pgepubid00003\" aid=\"2RHM2\">\n\n<h2 class=\"calibre12\" id=\"calibre_pb_1\" aid=\"2RHM3\"><a id=\"kp3_106\"><\/a><a id",
+      "firstWords" : "Letter 1\nTo Mrs. Saville, England.\nSt. Petersburgh, Dec. 11th, 17—.\nYou will rejoice to hear that no disaster has accompanied the commencement of an enterprise ",
+      "format" : "azw3",
+      "hasCover" : true,
+      "hyphenation" : "yes",
+      "importMs" : 682,
+      "pageAfterTurns" : 100,
+      "pageCheck" : "477 pages, 11956 lines checked, 0 bad",
+      "pages" : 477,
+      "paginateMs" : 7963,
+      "restyledChapters" : [
+
+      ],
+      "spineSample" : [
+        "text\/part0000.html 0w",
+        "text\/part0001.html 166w",
+        "text\/part0002.html 57w",
+        "text\/part0003.html 1200w"
+      ],
+      "start" : "none",
+      "title" : "Frankenstein; or, The modern Prometheus",
+      "words" : 78176
+    },
+    {
+      "author" : "",
+      "duration" : 7.0654875283446712,
+      "file" : "g-test-audiobook.m4b",
+      "format" : "audio",
+      "hasCover" : false,
+      "importMs" : 251,
+      "title" : "g-test-audiobook",
+      "words" : 0
+    },
+    {
+      "author" : "F. Scott Fitzgerald",
+      "chapters" : 16,
+      "contents" : 16,
+      "coverHTML" : "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http:\/\/www.w3.org\/1999\/xhtml\" xmlns:epub=\"http:\/\/www.idpf.org\/2007\/ops\" epub:prefix=\"z3998: http:\/\/www.daisy.org\/z3998\/2012\/vocab\/structure\/, se: https:\/\/standardebooks.org\/vocab\/1.0\" xml:lang=\"en-US\">\n\t<head>\n\t\t<title>Titlepage<\/title>\n\t\t<link href=\"..\/css\/core.css\" rel=\"stylesheet\" type=\"text\/css\"\/>\n\t\t<link href=\"..\/css\/se.css\" rel=\"stylesheet\" type=\"text\/css\"\/>\n\t<\/head>\n\t<body epub:type=\"frontmatter\">\n\t\t<section id=\"titlepage\" epub:type=\"titlepage\">\n\t\t\t<h1 epub:type=\"title\">The Great Gatsby<\/h1>\n\t\t\t<p>By <b epub:type=\"z3998:author z3998:personal-name\"><abbr epub:type=\"z3998:given-name\">F.<\/abbr> Scott Fitzgerald<\/b>.<\/p>\n\t\t\t<img alt=\"\" src=\"..\/images\/titlepage.svg\" epub:type=\"se:image.color-depth.black-on-transparent\"\/>\n\t\t<\/section>\n\t<\/body>\n<\/html>\n",
+      "file" : "h-great-gatsby-se.epub",
+      "firstHTML" : "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http:\/\/www.w3.org\/1999\/xhtml\" xmlns:epub=\"http:\/\/www.idpf.org\/2007\/ops\" epub:prefix=\"z3998: http:\/\/www.daisy.org\/z3998\/2012\/vocab\/structure\/, se: https:\/\/standardebooks.org\/vocab\/1.0\" xml:lang=\"en-GB\">\n\t<head>\n\t\t<title>I<\/title>\n\t\t<link href=\"..\/css\/core.css\" rel=\"stylesheet\" type=\"text\/css\"\/>\n\t\t<link href=\"..\/css\/local.css\" rel=\"stylesheet\" type=\"text\/css\"\/>\n\t<\/head>\n\t<body epub:type=\"bodymatter z3998:fiction\">\n\t\t<section id=\"chapter-1\" epub:type=\"chapter\">\n\t\t\t<h2 epub:type=\"z3998:ordinal z3998:roman\">I<\/h2>\n\t\t\t<p>In my younger and more vulnerable years my father gave me some advice that I’ve been turning over in my mind ever since.<\/p>\n\t\t",
+      "firstWords" : "I\nIn my younger and more vulnerable years my father gave me some advice that I’ve been turning over in my mind ever since.\n“Whenever you feel like criticizing a",
+      "format" : "epub",
+      "hasCover" : false,
+      "hyphenation" : "yes",
+      "importMs" : 562,
+      "pageAfterTurns" : 10,
+      "pageCheck" : "304 pages, 8195 lines checked, 0 bad",
+      "pages" : 304,
+      "paginateMs" : 5519,
+      "restyledChapters" : [
+
+      ],
+      "spineSample" : [
+        "epub\/text\/titlepage.xhtml 7w",
+        "epub\/text\/imprint.xhtml 192w",
+        "epub\/text\/dedication.xhtml 4w",
+        "epub\/text\/epigraph.xhtml 33w"
+      ],
+      "start" : "epub\/text\/chapter-1.xhtml",
+      "title" : "The Great Gatsby",
+      "words" : 48845
+    },
+    {
+      "author" : "Jane Austen",
+      "chapters" : 28,
+      "contents" : 28,
+      "coverHTML" : "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http:\/\/www.w3.org\/1999\/xhtml\" xmlns:epub=\"http:\/\/www.idpf.org\/2007\/ops\" epub:prefix=\"z3998: http:\/\/www.daisy.org\/z3998\/2012\/vocab\/structure\/, se: https:\/\/standardebooks.org\/vocab\/1.0\" xml:lang=\"en-US\">\n\t<head>\n\t\t<title>Titlepage<\/title>\n\t\t<link href=\"..\/css\/core.css\" rel=\"stylesheet\" type=\"text\/css\"\/>\n\t\t<link href=\"..\/css\/se.css\" rel=\"stylesheet\" type=\"text\/css\"\/>\n\t<\/head>\n\t<body epub:type=\"frontmatter\">\n\t\t<section id=\"titlepage\" epub:type=\"titlepage\">\n\t\t\t<h1 epub:type=\"title\">Persuasion<\/h1>\n\t\t\t<p>By <b epub:type=\"z3998:author z3998:personal-name\">Jane Austen<\/b>.<\/p>\n\t\t\t<img alt=\"\" src=\"..\/images\/titlepage.svg\" epub:type=\"se:image.color-depth.black-on-transparent\"\/>\n\t\t<\/section>\n\t<\/body>\n<\/html>\n",
+      "file" : "i-persuasion-se.epub",
+      "firstHTML" : "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http:\/\/www.w3.org\/1999\/xhtml\" xmlns:epub=\"http:\/\/www.idpf.org\/2007\/ops\" epub:prefix=\"z3998: http:\/\/www.daisy.org\/z3998\/2012\/vocab\/structure\/, se: https:\/\/standardebooks.org\/vocab\/1.0\" xml:lang=\"en-GB\">\n\t<head>\n\t\t<title>I<\/title>\n\t\t<link href=\"..\/css\/core.css\" rel=\"stylesheet\" type=\"text\/css\"\/>\n\t\t<link href=\"..\/css\/local.css\" rel=\"stylesheet\" type=\"text\/css\"\/>\n\t<\/head>\n\t<body epub:type=\"bodymatter z3998:fiction\">\n\t\t<section id=\"chapter-1\" epub:type=\"chapter\">\n\t\t\t<h2 epub:type=\"z3998:ordinal z3998:roman\">I<\/h2>\n\t\t\t<p>Sir Walter Elliot, of Kellynch Hall, in Somersetshire, was a man who, for his own amusement, never took up any book but the Bar",
+      "firstWords" : "I\nSir Walter Elliot, of Kellynch Hall, in Somersetshire, was a man who, for his own amusement, never took up any book but the Baronetage; there he found occupat",
+      "format" : "epub",
+      "hasCover" : false,
+      "hyphenation" : "yes",
+      "importMs" : 849,
+      "pageAfterTurns" : 122,
+      "pageCheck" : "492 pages, 13961 lines checked, 0 bad",
+      "pages" : 492,
+      "paginateMs" : 6707,
+      "restyledChapters" : [
+
+      ],
+      "spineSample" : [
+        "epub\/text\/titlepage.xhtml 4w",
+        "epub\/text\/imprint.xhtml 192w",
+        "epub\/text\/chapter-1.xhtml 2608w",
+        "epub\/text\/chapter-2.xhtml 1971w"
+      ],
+      "start" : "epub\/text\/chapter-1.xhtml",
+      "title" : "Persuasion",
+      "words" : 83927
+    },
+    {
+      "error" : "This file looks damaged or incomplete. Try downloading it again.",
+      "file" : "z-expect-refuse-garbage.epub",
+      "importMs" : 30
+    },
+    {
+      "error" : "This book is copy-protected, so it can't be opened outside the shop's own app.",
+      "file" : "z-expect-refuse-locked.epub",
+      "importMs" : 16
+    }
+  ],
+  "failures" : [
+
+  ],
+  "opening" : "i-persuasion-se.epub",
+  "passed" : true,
+  "searchHits" : 400,
+  "stage" : "done"
+}
