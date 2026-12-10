@@ -130,8 +130,6 @@ targets:
         keychain-access-groups:
           - $(FOLIO_KEYCHAIN_GROUP)
           - $(FOLIO_DECANT_GROUP)
-        # Lets the optional offline model use more of the device's memory.
-        com.apple.developer.kernel.increased-memory-limit: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(FOLIO_BUNDLE_ID)

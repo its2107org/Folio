@@ -39,16 +39,6 @@ platform :ios do
         Spaceship::ConnectAPI::BundleId.create(name: name, identifier: identifier, platform: "IOS")
       UI.success("Identifier ready: #{identifier}")
     end
-
-    # The optional offline model needs more memory than iOS gives an app by default.
-    bundle = Spaceship::ConnectAPI::BundleId.find(BUNDLE_ID)
-    has = bundle.get_capabilities.any? { |c| c.capability_type == "INCREASED_MEMORY_LIMIT" }
-    if has
-      UI.success("Increased memory limit already on")
-    else
-      bundle.create_capability("INCREASED_MEMORY_LIMIT")
-      UI.success("Increased memory limit turned on")
-    end
   end
 
   desc "Create or refresh signing certificates and profiles"

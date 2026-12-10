@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import UIKit
+import os
 import MLX
 import MLXLLM
 import MLXLMCommon
@@ -173,6 +174,8 @@ private struct LocalFolder: Downloader {
     }
 }
 
+enum GemmaError: Error { case lowMemory }
+
 /// Keeps the model in memory between answers, and lets it go when the app is in the background.
 actor GemmaRunner {
     static let shared = GemmaRunner()
@@ -180,6 +183,8 @@ actor GemmaRunner {
 
     func load() async throws -> ModelContainer {
         if let container { return container }
+        // The model needs about 4.5 GB; if iOS won't give us that right now, let Apple's model answer.
+        guard os_proc_available_memory() > 4_700_000_000 else { throw GemmaError.lowMemory }
         MLX.Memory.cacheLimit = 64 * 1024 * 1024
         let c = try await LLMModelFactory.shared.loadContainer(
             from: LocalFolder(), using: #huggingFaceTokenizerLoader(),
