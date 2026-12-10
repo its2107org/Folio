@@ -7,9 +7,28 @@ enum LocalModel {
     /// Roughly how many characters of book text fit comfortably in one request.
     static let chunkCharacters = 6500
 
-    static var isAvailable: Bool {
+    static var isAvailable: Bool { appleAvailable || GemmaModel.shouldUse }
+
+    static var appleAvailable: Bool {
         if case .available = SystemLanguageModel.default.availability { return true }
         return false
+    }
+
+    /// Which model answers on the device right now.
+    static var name: String { GemmaModel.shouldUse ? "Gemma" : "Apple" }
+
+    /// Gemma when chosen and downloaded; if it can't run (say, short of memory), Apple's model takes over.
+    private static func gemma(_ instructions: String, _ prompt: String, update: (@MainActor (String) -> Void)?) async throws -> String? {
+        guard GemmaModel.shouldUse else { return nil }
+        do {
+            return try await GemmaRunner.shared.stream(instructions: instructions, prompt: prompt, maxTokens: 900) { s in update?(s) }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            await GemmaRunner.shared.unload()
+            if appleAvailable { return nil }
+            throw AssistantError.other("The downloaded model couldn't answer. Try again.")
+        }
     }
 
     static var unavailableReason: String {
@@ -30,7 +49,8 @@ enum LocalModel {
     }
 
     static func complete(instructions: String, prompt: String) async throws -> String {
-        guard isAvailable else { throw AssistantError.unavailable(unavailableReason) }
+        if let g = try await gemma(instructions, prompt, update: nil) { return g }
+        guard appleAvailable else { throw AssistantError.unavailable(unavailableReason) }
         let session = LanguageModelSession(model: model, instructions: instructions)
         do {
             let r = try await session.respond(to: prompt, options: GenerationOptions(temperature: 0.3))
@@ -41,7 +61,8 @@ enum LocalModel {
     }
 
     static func stream(instructions: String, prompt: String, update: @MainActor @escaping (String) -> Void) async throws -> String {
-        guard isAvailable else { throw AssistantError.unavailable(unavailableReason) }
+        if let g = try await gemma(instructions, prompt, update: update) { return g }
+        guard appleAvailable else { throw AssistantError.unavailable(unavailableReason) }
         let session = LanguageModelSession(model: model, instructions: instructions)
         var last = ""
         do {

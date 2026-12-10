@@ -127,8 +127,10 @@ RECAP_SYS = "You help someone pick a book back up after a break. Use ONLY the no
 LOOKUP_SYS = "You explain things to a reader partway through a book. Use ONLY the passages given, which all come from before the reader's current point (ignore anything you may know about this book from elsewhere); never reveal, hint at or guess anything later. If the book doesn't explain the term, you may give a brief general definition, clearly labelled \"Generally:\", with nothing about this book's plot. Plain British English, Markdown, no preamble."
 QUESTION_SYS = "You answer questions about a book for someone partway through it. Use ONLY the notes and passages given, which all come from before the reader's current point; ignore anything you may know about this book from elsewhere. Never reveal or guess what happens later; if the answer isn't in what they've read, say plainly that the book hasn't said yet. Plain British English, Markdown, no preamble, under 200 words."
 
-def recap(m, pt):
-    so_far = notes_so_far(m, pt)
+def recap(m, pt, so_far=None):
+    # The app keeps its notes on the story so far for the next ask, so the recap and the
+    # question share one set of notes here too.
+    if so_far is None: so_far = notes_so_far(m, pt)
     piece = "this story" if pt["collection"] else "this chapter"
     background = "What has happened so far in %s, in order:\n%s" % (piece, so_far[-2500:])
     story = m.ask(RECAP_SYS, "Reading: %s\n\n%s\n\nIn one paragraph of 80 to 130 words, retell what has happened so far, in order. Plain prose only: no heading, no list." % (pt["work"], background))
@@ -193,7 +195,9 @@ def main():
         notes_cache = None
         for mode, term in asks:
             t = time.time(); tok0, s0 = m.tokens, m.seconds
-            if mode == "recap": ans = recap(m, pt)
+            if mode == "recap":
+                if notes_cache is None: notes_cache = notes_so_far(m, pt)
+                ans = recap(m, pt, notes_cache)
             elif mode == "lookup": ans = lookup(m, pt, term)
             else:
                 if notes_cache is None: notes_cache = notes_so_far(m, pt)

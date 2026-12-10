@@ -20,6 +20,14 @@ settings:
     CODE_SIGN_STYLE: Manual
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 
+packages:
+  MLXSwiftLM:
+    url: https://github.com/ml-explore/mlx-swift-lm
+    exactVersion: 3.32.3
+  SwiftTransformers:
+    url: https://github.com/huggingface/swift-transformers
+    exactVersion: 1.3.0
+
 targets:
   Folio:
     type: application
@@ -122,6 +130,8 @@ targets:
         keychain-access-groups:
           - $(FOLIO_KEYCHAIN_GROUP)
           - $(FOLIO_DECANT_GROUP)
+        # Lets the optional offline model use more of the device's memory.
+        com.apple.developer.kernel.increased-memory-limit: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(FOLIO_BUNDLE_ID)
@@ -130,6 +140,14 @@ targets:
         ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) FOLIO_APP
     dependencies:
+      - package: MLXSwiftLM
+        product: MLXLLM
+      - package: MLXSwiftLM
+        product: MLXLMCommon
+      - package: MLXSwiftLM
+        product: MLXHuggingFace
+      - package: SwiftTransformers
+        product: Tokenizers
       - target: FolioWidget
         embed: true
         codeSign: true

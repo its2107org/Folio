@@ -22,7 +22,7 @@ echo "Using simulator $UDID"
 
 if [ ! -d build/Build/Products/Debug-iphonesimulator/Folio.app ]; then
   xcodebuild -project Folio.xcodeproj -scheme Folio -configuration Debug -sdk iphonesimulator \
-    -destination "id=$UDID" -derivedDataPath build CODE_SIGNING_ALLOWED=NO build-for-testing 2>&1 | tee build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)|TEST BUILD (SUCCEEDED|FAILED)" || true
+    -destination "id=$UDID" -derivedDataPath build -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO build-for-testing 2>&1 | tee build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)|TEST BUILD (SUCCEEDED|FAILED)" || true
   grep -qE "(BUILD|TEST BUILD) SUCCEEDED" build.log || { echo "::error::Build failed"; grep -E "error:" build.log | sort -u | head -80 | sed 's/^/::error::/'; exit 1; }
 fi
 

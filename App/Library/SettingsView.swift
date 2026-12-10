@@ -17,6 +17,7 @@ struct SettingsView: View {
             Form {
                 syncSection
                 assistantSection
+                gemmaSection
                 Section("Reading") {
                     LabeledContent("Your usual pace", value: "\(Int(library.overallWPM.rounded())) words a minute")
                 }
@@ -80,13 +81,19 @@ struct SettingsView: View {
                     .onSubmit(saveKey)
                 if !keyText.isEmpty { Button("Save key", action: saveKey) }
             }
-            LabeledContent("On this device", value: LocalModel.isAvailable ? "Ready" : "Not available")
+            LabeledContent("Offline", value: LocalModel.isAvailable ? LocalModel.name : "Not available")
             Toggle("Prepare chapter notes as I read", isOn: $prepareNotes)
                 .onChange(of: prepareNotes) { _, new in AssistantSettings.prepareNotes = new }
         } header: {
             Text("Book assistant")
         } footer: {
             Text(assistantFooter)
+        }
+    }
+
+    @ViewBuilder private var gemmaSection: some View {
+        if GemmaModel.deviceCanRun {
+            GemmaSettings()
         }
     }
 
@@ -117,5 +124,36 @@ struct LicencesView: View {
         guard let url = Bundle.main.url(forResource: "FONT-LICENCES", withExtension: "txt"),
               let s = try? String(contentsOf: url, encoding: .utf8) else { return "" }
         return s
+    }
+}
+
+
+/// Optional download of a stronger offline model. Apple's built-in model stays the default.
+private struct GemmaSettings: View {
+    @State private var gemma = GemmaModel.shared
+    @State private var use = GemmaModel.shared.preferred
+
+    var body: some View {
+        Section {
+            switch gemma.state {
+            case .notDownloaded, .failed:
+                Button("Download (5.2 GB)") { gemma.download() }
+            case .downloading(let f):
+                VStack(alignment: .leading, spacing: 6) {
+                    ProgressView(value: f)
+                    Text("Downloading, \(Int(f * 100))%").font(.footnote).foregroundStyle(.secondary)
+                }
+                Button("Stop download", role: .cancel) { gemma.cancelDownload() }
+            case .ready:
+                Toggle("Use for offline answers", isOn: $use)
+                    .onChange(of: use) { _, new in gemma.preferred = new }
+                Button("Remove download", role: .destructive) { gemma.remove(); use = false }
+            }
+        } header: {
+            Text("Better offline answers")
+        } footer: {
+            if case .failed(let why) = gemma.state { Text(why) }
+            else { Text("Google's Gemma model gives more accurate answers than the built-in one when you have no signal. It stays on this device.") }
+        }
     }
 }
