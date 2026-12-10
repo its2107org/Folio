@@ -5,7 +5,6 @@ import os
 import MLX
 import MLXLLM
 import MLXLMCommon
-import MLXHuggingFace
 import Tokenizers
 
 /// Google's Gemma 4 (E4B), an optional free download that answers better offline than Apple's built-in model.
@@ -174,6 +173,35 @@ private struct LocalFolder: Downloader {
     }
 }
 
+/// Reads the model's tokenizer from the downloaded folder (what MLX's helper macro would write for us).
+private struct TransformersLoader: MLXLMCommon.TokenizerLoader {
+    func load(from directory: URL) async throws -> any MLXLMCommon.Tokenizer {
+        TokenizerBridge(try await Tokenizers.AutoTokenizer.from(modelFolder: directory))
+    }
+}
+
+private struct TokenizerBridge: MLXLMCommon.Tokenizer {
+    let upstream: any Tokenizers.Tokenizer
+    init(_ upstream: any Tokenizers.Tokenizer) { self.upstream = upstream }
+
+    func encode(text: String, addSpecialTokens: Bool) -> [Int] { upstream.encode(text: text, addSpecialTokens: addSpecialTokens) }
+    func decode(tokenIds: [Int], skipSpecialTokens: Bool) -> String { upstream.decode(tokens: tokenIds, skipSpecialTokens: skipSpecialTokens) }
+    func convertTokenToId(_ token: String) -> Int? { upstream.convertTokenToId(token) }
+    func convertIdToToken(_ id: Int) -> String? { upstream.convertIdToToken(id) }
+    var bosToken: String? { upstream.bosToken }
+    var eosToken: String? { upstream.eosToken }
+    var unknownToken: String? { upstream.unknownToken }
+
+    func applyChatTemplate(messages: [[String: any Sendable]], tools: [[String: any Sendable]]?,
+                           additionalContext: [String: any Sendable]?) throws -> [Int] {
+        do {
+            return try upstream.applyChatTemplate(messages: messages, tools: tools, additionalContext: additionalContext)
+        } catch Tokenizers.TokenizerError.missingChatTemplate {
+            throw MLXLMCommon.TokenizerError.missingChatTemplate
+        }
+    }
+}
+
 enum GemmaError: Error { case lowMemory }
 
 /// Keeps the model in memory between answers, and lets it go when the app is in the background.
@@ -187,7 +215,7 @@ actor GemmaRunner {
         guard os_proc_available_memory() > 4_700_000_000 else { throw GemmaError.lowMemory }
         MLX.Memory.cacheLimit = 64 * 1024 * 1024
         let c = try await LLMModelFactory.shared.loadContainer(
-            from: LocalFolder(), using: #huggingFaceTokenizerLoader(),
+            from: LocalFolder(), using: TransformersLoader(),
             configuration: LLMRegistry.gemma4_e4b_it_4bit)
         container = c
         return c

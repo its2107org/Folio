@@ -142,8 +142,6 @@ targets:
         product: MLXLLM
       - package: MLXSwiftLM
         product: MLXLMCommon
-      - package: MLXSwiftLM
-        product: MLXHuggingFace
       - package: SwiftTransformers
         product: Tokenizers
       - target: FolioWidget
