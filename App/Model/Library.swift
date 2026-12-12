@@ -29,12 +29,42 @@ final class Library {
     @ObservationIgnored private var publications: [String: Publication] = [:]
     @ObservationIgnored private var saveTask: Task<Void, Never>?
 
+    @ObservationIgnored private var widgetTask: Task<Void, Never>?
+    /// Saves happen one at a time, off the screen-drawing thread.
+    @ObservationIgnored private let writer = DispatchQueue(label: "folio.library.save", qos: .utility)
+
     private init() {
-        if let data = try? Data(contentsOf: Store.libraryURL), let saved = try? JSONDecoder.folio.decode(Saved.self, from: data) {
-            books = saved.books
-            states = saved.states
-            removed = saved.removed
+        if let saved = Self.load(Store.libraryURL) {
+            apply(saved)
+        } else if FileManager.default.fileExists(atPath: Store.libraryURL.path) {
+            // Never start empty and save over a library we couldn't read: keep it aside, then recover.
+            let aside = Store.root.appendingPathComponent("library-unreadable-\(Int(Date().timeIntervalSince1970)).json")
+            try? FileManager.default.copyItem(at: Store.libraryURL, to: aside)
+            if let backup = Self.load(Store.libraryBackupURL) {
+                apply(backup)
+            } else {
+                books = Self.recoverBooksFromDisk()
+            }
+        } else if let backup = Self.load(Store.libraryBackupURL) {
+            apply(backup)
         }
+    }
+
+    private func apply(_ saved: Saved) {
+        books = saved.books
+        states = saved.states
+        removed = saved.removed
+    }
+
+    private static func load(_ url: URL) -> Saved? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder.folio.decode(Saved.self, from: data)
+    }
+
+    /// Every imported book keeps its own record next to its files, so the shelf can be rebuilt from them.
+    private static func recoverBooksFromDisk() -> [BookRecord] {
+        let ids = (try? FileManager.default.contentsOfDirectory(atPath: Store.booksDir.path)) ?? []
+        return ids.compactMap { Importer.loadRecord(id: $0) }
     }
 
     // MARK: - Reading
@@ -238,11 +268,35 @@ final class Library {
 
     func saveNow(sync: Bool = true) {
         let saved = snapshot
-        if let data = try? JSONEncoder.folio.encode(saved) {
+        writer.async {
+            guard let data = try? JSONEncoder.folio.encode(saved) else { return }
+            let fm = FileManager.default
+            // Keep the last good copy before replacing it.
+            if Self.load(Store.libraryURL) != nil {
+                try? fm.removeItem(at: Store.libraryBackupURL)
+                try? fm.copyItem(at: Store.libraryURL, to: Store.libraryBackupURL)
+            }
             try? data.write(to: Store.libraryURL, options: .atomic)
         }
-        WidgetBridge.publish(library: self)
+        scheduleWidget()
         if sync { SyncEngine.shared.stateChanged() }
+    }
+
+    /// Wait until page turning settles before telling the widgets (they're rationed by iOS).
+    private func scheduleWidget() {
+        widgetTask?.cancel()
+        widgetTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            guard !Task.isCancelled, let self else { return }
+            WidgetBridge.publish(library: self)
+        }
+    }
+
+    /// Run any waiting saves now (going to the background).
+    func flush() {
+        if saveTask != nil { saveTask?.cancel(); saveTask = nil; saveNow() }
+        if widgetTask != nil { widgetTask?.cancel(); widgetTask = nil; WidgetBridge.publish(library: self) }
+        writer.sync {}
     }
 }
 

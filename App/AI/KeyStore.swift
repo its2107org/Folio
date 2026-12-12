@@ -11,7 +11,7 @@ enum KeyStore {
 
     static var claudeKey: String? {
         if let own = read(service: service, group: group, synchronizable: true), !own.isEmpty { return own }
-        if let borrowed = read(service: "decant.claude", group: decantGroup, synchronizable: false), !borrowed.isEmpty {
+        if useWineAppKey, let borrowed = read(service: "decant.claude", group: decantGroup, synchronizable: false), !borrowed.isEmpty {
             save(borrowed)
             return borrowed
         }
@@ -20,8 +20,21 @@ enum KeyStore {
 
     static var hasKey: Bool { claudeKey != nil }
 
+    /// Only borrow the wine app's key when you've said so in Settings.
+    static var useWineAppKey: Bool {
+        get { UserDefaults.standard.bool(forKey: "useWineAppKey") }
+        set { UserDefaults.standard.set(newValue, forKey: "useWineAppKey") }
+    }
+
+    /// Is there a key in the wine app on this phone that could be borrowed?
+    static var wineAppHasKey: Bool {
+        guard let k = read(service: "decant.claude", group: decantGroup, synchronizable: false) else { return false }
+        return !k.isEmpty
+    }
+
     static var keyCameFromWineApp: Bool {
-        read(service: "decant.claude", group: decantGroup, synchronizable: false) != nil
+        guard useWineAppKey, let own = read(service: service, group: group, synchronizable: true) else { return false }
+        return own == read(service: "decant.claude", group: decantGroup, synchronizable: false)
     }
 
     static func save(_ key: String?) {

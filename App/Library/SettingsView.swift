@@ -72,17 +72,26 @@ struct SettingsView: View {
             if hasKey {
                 LabeledContent("Claude key", value: fromWineApp ? "From the wine app" : "Saved")
                 Button("Remove key", role: .destructive) {
+                    KeyStore.useWineAppKey = false
                     KeyStore.save(nil)
                     hasKey = KeyStore.hasKey
+                    fromWineApp = false
                 }
             } else {
+                if KeyStore.wineAppHasKey {
+                    Button("Use the wine app's Claude key") {
+                        KeyStore.useWineAppKey = true
+                        hasKey = KeyStore.hasKey
+                        fromWineApp = KeyStore.keyCameFromWineApp
+                    }
+                }
                 SecureField("Paste a Claude key (optional)", text: $keyText)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .onSubmit(saveKey)
                 if !keyText.isEmpty { Button("Save key", action: saveKey) }
             }
             LabeledContent("Offline", value: LocalModel.isAvailable ? LocalModel.name : "Not available")
-            Toggle("Prepare chapter notes as I read", isOn: $prepareNotes)
+            Toggle("Prepare chapter notes with Claude as I read", isOn: $prepareNotes)
                 .onChange(of: prepareNotes) { _, new in AssistantSettings.prepareNotes = new }
         } header: {
             Text("Book assistant")

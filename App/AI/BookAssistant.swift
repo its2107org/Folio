@@ -20,7 +20,7 @@ enum AssistantSettings {
     }
     /// Keep short notes on each chapter as you finish it, so catch-ups are instant.
     static var prepareNotes: Bool {
-        get { UserDefaults.standard.object(forKey: "prepareNotes") as? Bool ?? true }
+        get { UserDefaults.standard.object(forKey: "prepareNotes") as? Bool ?? false }
         set { UserDefaults.standard.set(newValue, forKey: "prepareNotes") }
     }
 }
@@ -70,7 +70,7 @@ struct ReadingPoint {
     var bookLine: String { author.isEmpty ? "“\(title)”" : "“\(title)” by \(author)" }
 
     /// Separate stories or essays: "so far" then means only the piece you're in, never the ones before it.
-    var isCollection: Bool { Collections.isCollection(publication) }
+    var isCollection: Bool { Collections.scope(bookID: bookID, publication) == .story }
     var pieceTitle: String { publication.chapterTitle(for: chapter) ?? "" }
     /// The earlier chapters that belong to what you're reading now.
     var earlierChapters: [Int] { isCollection ? [] : chaptersBefore }
@@ -81,14 +81,36 @@ struct ReadingPoint {
 }
 
 enum Collections {
-    /// Story and essay collections, anthologies: from the title, the publisher's description or the subjects.
+    enum Scope: String { case book, story }
+
+    /// What "so far" covers for this book: your choice if you've made one, otherwise Folio's guess.
+    static func scope(bookID: String, _ p: Publication) -> Scope {
+        if let raw = UserDefaults.standard.string(forKey: "scope." + bookID), let s = Scope(rawValue: raw) { return s }
+        return isCollection(p) ? .story : .book
+    }
+
+    static func setScope(_ s: Scope, bookID: String) {
+        UserDefaults.standard.set(s.rawValue, forKey: "scope." + bookID)
+    }
+
+    /// Story and essay collections, anthologies: from the title or a clear statement in the description.
+    /// Just mentioning "stories" (often in the author's biography) isn't enough.
     static func isCollection(_ p: Publication) -> Bool {
         let title = p.title.lowercased()
         let about = (p.summary ?? "").lowercased()
-        let titleWords = ["stories", "essays", "tales", "collected", "anthology", "selected", "short fiction", "novellas", "relatos", "cuentos", "nouvelles"]
-        if titleWords.contains(where: { title.contains($0) }) { return true }
-        let aboutWords = ["collection", "anthology", "short stories", "essays", "novellas", "stories,", " stories "]
-        return aboutWords.contains(where: { about.contains($0) }) && !about.contains("a novel")
+        let titleWords = ["stories", "essays", "tales", "collected", "anthology", "short fiction", "novellas", "relatos", "cuentos", "nouvelles"]
+        let titleHit = titleWords.contains { w in
+            title.range(of: "\\b\(w)\\b", options: .regularExpression) != nil
+        }
+        if titleHit && !title.contains("novel") { return true }
+        // A novel says so; trust that over anything else in the blurb.
+        if about.range(of: #"\b(a|this|the|her|his|their|debut|new|first|second|latest|gripping|stunning) (\w+ )?novel\b"#, options: .regularExpression) != nil { return false }
+        let phrases = [#"\b(a|this|the|new|first|latest|brilliant|stunning|remarkable)( \w+){0,2} (collection|anthology|book) of (\w+ ){0,2}(stories|essays|novellas|short fiction|tales)\b"#,
+                       #"\b(these|eight|nine|ten|eleven|twelve|seven|six|five|\d+) (\w+ ){0,2}(stories|essays|novellas|tales)\b"#,
+                       #"\bshort story collection\b"#, #"\bstory collection\b"#, #"\bessay collection\b"#,
+                       #"\b(colecci[oó]n|antolog[ií]a|libro|volumen) de (\w+ ){0,2}(relatos|cuentos|ensayos)\b"#,
+                       #"\b(estos|estas|seis|siete|ocho|nueve|diez|once|doce|\d+) (\w+ ){0,2}(relatos|cuentos|ensayos)\b"#]
+        return phrases.contains { about.range(of: $0, options: .regularExpression) != nil }
     }
 }
 
@@ -296,15 +318,66 @@ enum Mentions {
             var ranges: [Range<String.Index>] = []
             var search = text.startIndex..<text.endIndex
             while let r = text.range(of: q, options: [.caseInsensitive, .diacriticInsensitive], range: search) {
+                search = r.upperBound..<text.endIndex
+                // Whole words only: "Ben" shouldn't find "bench".
+                guard isWholeWord(r, in: text) else { continue }
                 let s = text.index(r.lowerBound, offsetBy: -context, limitedBy: text.startIndex) ?? text.startIndex
                 let e = text.index(r.upperBound, offsetBy: context, limitedBy: text.endIndex) ?? text.endIndex
                 if let last = ranges.last, s <= last.upperBound { ranges[ranges.count - 1] = last.lowerBound..<e }
                 else { ranges.append(s..<e) }
-                search = r.upperBound..<text.endIndex
             }
             out += ranges.map { Passage(chapter: c, text: String(text[$0]).replacingOccurrences(of: "\n", with: " ")) }
         }
         return out
+    }
+
+    static func isWholeWord(_ r: Range<String.Index>, in text: String) -> Bool {
+        func isWordChar(_ c: Character) -> Bool { c.isLetter || c.isNumber }
+        if r.lowerBound > text.startIndex, isWordChar(text[text.index(before: r.lowerBound)]) { return false }
+        if r.upperBound < text.endIndex, isWordChar(text[r.upperBound]) { return false }
+        return true
+    }
+
+    /// How many times the term appears (as a whole word or not, matching the book search) in this text.
+    static func count(of term: String, in text: String) -> Int {
+        var n = 0
+        var search = text.startIndex..<text.endIndex
+        while let r = text.range(of: term, options: [.caseInsensitive, .diacriticInsensitive], range: search) {
+            n += 1
+            search = r.upperBound..<text.endIndex
+        }
+        return n
+    }
+
+    /// Passages for a question's key words, the ones mentioning most of them first.
+    static func passages(forWords words: [String], in point: ReadingPoint, context: Int) -> [Passage] {
+        var all: [Passage] = []
+        for w in words { all += passages(of: w, in: point, context: context) }
+        // Drop near-duplicates (the same stretch found through two words).
+        var seen = Set<String>()
+        all = all.filter { seen.insert("\($0.chapter):\($0.text.prefix(80))").inserted }
+        let lowered = words.map { $0.lowercased() }
+        func score(_ p: Passage) -> Int {
+            let t = p.text.lowercased()
+            return lowered.filter { t.contains($0) }.count
+        }
+        let maxScore = all.map(score).max() ?? 0
+        guard maxScore > 1 else { return all }
+        // Passages that tie several words together carry the answer; keep them, then the rest.
+        let strong = all.filter { score($0) >= 2 }
+        let weak = all.filter { score($0) < 2 }
+        return strong + weak
+    }
+
+    /// Takes passages in the order given (best first) until the size is reached, then puts them back in book order.
+    static func pickRanked(_ ranked: [Passage], maxCharacters: Int) -> [Passage] {
+        var budget = maxCharacters
+        var keep: [Int] = []
+        for (i, p) in ranked.enumerated() where p.text.count <= budget {
+            keep.append(i); budget -= p.text.count
+        }
+        let chosen = keep.map { ranked[$0] }
+        return chosen.sorted { $0.chapter < $1.chapter }
     }
 
     /// Picks passages to fit a size: the first few, the most recent, and some from between.
@@ -506,8 +579,10 @@ final class AskSession {
         status = "Finding every mention so far…"
         let all = await Task.detached(priority: .userInitiated) { Mentions.passages(of: term, in: point) }.value
         mentionCount = all.count
+        // In the chapter you're in, only matches before your page (the search itself reads the whole chapter).
+        let seenHere = Mentions.count(of: term, in: point.currentChapterSoFar)
         mentionHits = BookSearch.search(bookID: point.bookID, publication: point.publication, query: term, upTo: point.chapter, limit: 200)
-            .filter { $0.chapter < point.chapter || $0.chapter == point.chapter }
+            .filter { $0.chapter < point.chapter || ($0.chapter == point.chapter && $0.occurrence < seenHere) }
         status = all.isEmpty ? "Thinking…" : "Reading \(all.count) mention\(all.count == 1 ? "" : "s")…"
         let system = """
         You explain things to a reader partway through a book. Use ONLY the passages given, which all come from before the reader's current point (ignore anything you may know about this book from elsewhere); never reveal, hint at or guess anything later. If the book doesn't explain the term, you may give a brief general definition, clearly labelled "Generally:", with nothing about this book's plot. Plain British English, Markdown, no preamble.
@@ -548,15 +623,22 @@ final class AskSession {
         status = "Thinking…"
         // Pull in passages that share the question's key words.
         let stop: Set<String> = ["what", "when", "where", "which", "who", "whom", "why", "how", "does", "did", "the", "and", "that", "this", "with", "from", "have", "has", "was", "were", "about", "into", "they", "their", "there", "would", "could", "should", "been", "being", "is", "are"]
-        let words = q.lowercased().split { !$0.isLetter }.map(String.init).filter { $0.count > 3 && !stop.contains($0) }
-        var passages: [Mentions.Passage] = []
-        for w in words.prefix(4) { passages += Mentions.passages(of: w, in: point, context: 250) }
+        // Keep names however short (Sam, Ned, Jo) and other words of four letters or more.
+        let raw = q.split { !$0.isLetter && $0 != "'" && $0 != "’" }.map(String.init)
+        var words: [String] = []
+        for (i, w) in raw.enumerated() {
+            let lower = w.lowercased()
+            let isName = i > 0 && w.first?.isUppercase == true && w.count >= 2
+            guard !stop.contains(lower), isName || lower.count > 3, !words.contains(where: { $0.lowercased() == lower }) else { continue }
+            words.append(w)
+        }
+        let passages = Mentions.passages(forWords: Array(words.prefix(6)), in: point, context: 250)
         let system = """
         You answer questions about a book for someone partway through it. Use ONLY the notes and passages given, which all come from before the reader's current point; ignore anything you may know about this book from elsewhere. Never reveal or guess what happens later; if the answer isn't in what they've read, say plainly that the book hasn't said yet. Plain British English, Markdown, no preamble, under 200 words.
         """
         switch engine {
         case .claude:
-            let picked = Mentions.pick(passages, maxCharacters: 40_000).map { "…\($0.text)…" }.joined(separator: "\n\n")
+            let picked = Mentions.pickRanked(passages, maxCharacters: 40_000).map { "…\($0.text)…" }.joined(separator: "\n\n")
             let prompt = """
             Reading: \(point.workLine)
             Notes so far:
@@ -576,7 +658,7 @@ final class AskSession {
                 Task { @MainActor in self?.status = total > 1 ? "Reading back (\(done) of \(total))…" : "Thinking…" }
             }
             status = "Thinking…"
-            let picked = Mentions.pick(passages, maxCharacters: 2500).map { "…\($0.text)…" }.joined(separator: "\n")
+            let picked = Mentions.pickRanked(passages, maxCharacters: 2500).map { "…\($0.text)…" }.joined(separator: "\n")
             let prompt = """
             Reading: \(point.workLine)
             Earlier: \(notesText(point, maxCharacters: 1200))

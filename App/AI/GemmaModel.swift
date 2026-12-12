@@ -208,21 +208,39 @@ enum GemmaError: Error { case lowMemory }
 actor GemmaRunner {
     static let shared = GemmaRunner()
     private var container: ModelContainer?
+    /// The load in progress, so two answers at once share it instead of loading the model twice (4.5 GB each).
+    private var loading: Task<ModelContainer, Error>?
 
     func load() async throws -> ModelContainer {
         if let container { return container }
+        if let loading { return try await loading.value }
+        let task = Task { try await Self.loadContainer() }
+        loading = task
+        do {
+            let c = try await task.value
+            // Only keep it if nobody let the model go while it was loading.
+            if loading == task { container = c; loading = nil }
+            return c
+        } catch {
+            if loading == task { loading = nil }
+            throw error
+        }
+    }
+
+    private static func loadContainer() async throws -> ModelContainer {
         // The model needs about 4.5 GB; if iOS won't give us that right now, let Apple's model answer.
         guard os_proc_available_memory() > 4_700_000_000 else { throw GemmaError.lowMemory }
         MLX.Memory.cacheLimit = 64 * 1024 * 1024
         let c = try await LLMModelFactory.shared.loadContainer(
             from: LocalFolder(), using: TransformersLoader(),
             configuration: LLMRegistry.gemma4_e4b_it_4bit)
-        container = c
         return c
     }
 
     func unload() {
         container = nil
+        loading?.cancel()
+        loading = nil
         MLX.Memory.clearCache()
     }
 

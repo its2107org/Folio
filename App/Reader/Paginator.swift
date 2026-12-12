@@ -26,6 +26,7 @@ final class Paginator {
 
     func cancel() {
         cancelled = true
+        pane?.release()
         pane?.view.stopLoading()
         pane?.view.removeFromSuperview()
         pane = nil
@@ -42,8 +43,13 @@ final class Paginator {
             if let known = model.exactPages[chapter], model.layoutKey == key { results[chapter] = known; continue }
             guard let item = model.publication.spine[safe: chapter] else { continue }
             let screens: Int = await withCheckedContinuation { cont in
+                var done = false
                 pane.load(bookID: model.bookID, chapter: chapter, href: item.href)
-                pane.whenReady { cont.resume(returning: pane.screens) }
+                pane.whenReady {
+                    guard !done else { return }
+                    done = true
+                    cont.resume(returning: pane.screens)
+                }
             }
             if cancelled { return }
             results[chapter] = screens

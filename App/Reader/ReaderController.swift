@@ -124,6 +124,9 @@ final class ChapterPane: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
         if let owner, chapter >= 0 { owner.reload(pane: self) }
     }
 
+    /// Lets anyone still waiting for this pane go (it's being thrown away).
+    func release() { finishFailed() }
+
     private func finishFailed() {
         isReady = true
         screens = 1

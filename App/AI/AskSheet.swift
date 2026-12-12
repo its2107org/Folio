@@ -55,11 +55,33 @@ struct AskSheet: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) { scopeMenu }
                 ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
             }
         }
         .onAppear { start(context) }
         .onDisappear { session.cancel() }
+    }
+
+    @State private var scope: Collections.Scope?
+
+    /// Whether "so far" means the whole book or just the story you're in (for collections). Folio guesses; you can override.
+    private var scopeMenu: some View {
+        let current = scope ?? Collections.scope(bookID: model.bookID, model.publication)
+        return Menu {
+            Picker("Use", selection: Binding(get: { current }, set: { new in
+                Collections.setScope(new, bookID: model.bookID)
+                scope = new
+                session.cancel()
+                start(self.current ?? context)
+            })) {
+                Text("Whole book so far").tag(Collections.Scope.book)
+                Text("This story only").tag(Collections.Scope.story)
+            }
+        } label: {
+            Image(systemName: current == .story ? "doc.text" : "books.vertical")
+        }
+        .accessibilityLabel(current == .story ? "Using this story only" : "Using the whole book so far")
     }
 
     private var title: String {

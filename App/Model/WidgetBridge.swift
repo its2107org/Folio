@@ -25,15 +25,17 @@ enum WidgetBridge {
                               minutesLeft: library.minutesLeft(b.id), chapterTitle: chapterTitle,
                               minutesLeftInChapter: chapterLeft, isAudio: b.isAudio, cover: cover(b))
         }
-        var snap = WidgetSnapshot()
-        if var c = current.map(item) {
-            // Round so tiny changes don't wake the widgets.
+        // Round so tiny changes don't wake the widgets.
+        func rounded(_ b: WidgetBook) -> WidgetBook {
+            var c = b
             c.progress = (c.progress * 100).rounded() / 100
             c.minutesLeft = c.minutesLeft.map { ($0 / 5).rounded() * 5 }
-            c.minutesLeftInChapter = c.minutesLeftInChapter.map { $0.rounded() }
-            snap.current = c
+            c.minutesLeftInChapter = c.minutesLeftInChapter.map { $0 < 5 ? $0.rounded() : ($0 / 5).rounded() * 5 }
+            return c
         }
-        snap.others = books.filter { $0.id != current?.id }.prefix(3).map(item)
+        var snap = WidgetSnapshot()
+        snap.current = current.map(item).map(rounded)
+        snap.others = books.filter { $0.id != current?.id }.prefix(3).map(item).map(rounded)
         guard snap != last else { return }
         last = snap
         guard let data = try? JSONEncoder().encode(snap) else { return }

@@ -20,6 +20,10 @@ final class SyncEngine {
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var pulling = false
     @ObservationIgnored private let io = DispatchQueue(label: "folio.sync", qos: .utility)
+    /// What this device last wrote, so nothing is rewritten when nothing changed.
+    @ObservationIgnored private var lastPushed: Data?
+    /// When each other device's file last changed, so unchanged ones aren't re-read.
+    @ObservationIgnored private var seen: [String: Date] = [:]
 
     private let bookmarkKey = "syncFolderBookmark"
 
@@ -59,6 +63,8 @@ final class SyncEngine {
         folderURL?.stopAccessingSecurityScopedResource()
         folderURL = url
         folderName = url.lastPathComponent
+        lastPushed = nil
+        seen = [:]
         startTimer()
         uploadBooks(Library.shared.books)
         await syncNow()
@@ -104,9 +110,13 @@ final class SyncEngine {
     private func push() async {
         guard let devices = devicesFolder else { return }
         let snapshot = Library.shared.snapshot
+        guard let content = try? JSONEncoder.folio.encode(snapshot) else { return }
+        let url = devices.appendingPathComponent("\(Self.deviceID).json")
+        let exists = await run { FileManager.default.fileExists(atPath: url.path) }
+        if content == lastPushed, exists { return }
         let file = DeviceFile(deviceID: Self.deviceID, deviceName: UIDevice.current.model, savedAt: .now, library: snapshot)
         guard let data = try? JSONEncoder.folio.encode(file) else { return }
-        let url = devices.appendingPathComponent("\(Self.deviceID).json")
+        lastPushed = content
         await run {
             try? FileManager.default.createDirectory(at: devices, withIntermediateDirectories: true)
             Coordinated.write(data, to: url)
@@ -146,21 +156,30 @@ final class SyncEngine {
 
         // 1. What the other devices know.
         let me = Self.deviceID
-        let files: [DeviceFile] = await run {
+        let known = seen
+        let (files, dates): ([DeviceFile], [String: Date]) = await run {
             try? FileManager.default.createDirectory(at: devices, withIntermediateDirectories: true)
             try? FileManager.default.createDirectory(at: books, withIntermediateDirectories: true)
             let names = (try? FileManager.default.contentsOfDirectory(atPath: devices.path)) ?? []
             var out: [DeviceFile] = []
+            var dates = known
             for name in names {
                 let real = Coordinated.realName(name)
                 guard real.hasSuffix(".json"), !real.hasPrefix(me) else { continue }
                 let url = devices.appendingPathComponent(real)
-                if let data = Coordinated.read(url), let f = try? JSONDecoder.folio.decode(DeviceFile.self, from: data) { out.append(f) }
+                let changed = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+                // Not downloaded yet (no date), or changed since we last looked: read it.
+                if let changed, known[real] == changed { continue }
+                if let data = Coordinated.read(url), let f = try? JSONDecoder.folio.decode(DeviceFile.self, from: data) {
+                    out.append(f)
+                    if let changed { dates[real] = changed }
+                }
             }
-            return out
+            return (out, dates)
         }
+        seen = dates
         for f in files { Library.shared.merge(f.library) }
-        otherDevices = files.map(\.deviceName)
+        for f in files where !otherDevices.contains(f.deviceName) { otherDevices.append(f.deviceName) }
 
         // 2. Fetch any books this device doesn't have yet.
         let missing = Library.shared.books.filter { !Library.shared.isAvailable($0.id) && !Library.shared.downloading.contains($0.id) }

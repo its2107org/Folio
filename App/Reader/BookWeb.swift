@@ -8,16 +8,25 @@ final class BookSchemeHandler: NSObject, WKURLSchemeHandler {
     private let queue = DispatchQueue(label: "folio.scheme", qos: .userInitiated, attributes: .concurrent)
     private var lenient: [String: Set<String>] = [:]
     private let lock = NSLock()
+    /// Requests WebKit has called off (chapter changed, book closed). Answering one of those crashes the app,
+    /// so they're remembered here and skipped. Only touched on the main thread.
+    private var stopped = Set<ObjectIdentifier>()
 
     func setLenient(_ files: [String]?, for id: String) {
         lock.lock(); lenient[id] = Set((files ?? []).map { $0.lowercased() }); lock.unlock()
     }
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
-        guard let url = task.request.url else { return }
+        guard let url = task.request.url else {
+            task.didFailWithError(URLError(.badURL))
+            return
+        }
+        let id = ObjectIdentifier(task)
+        stopped.remove(id)
         queue.async {
             let (data, mime) = self.load(url)
             DispatchQueue.main.async {
+                if self.stopped.remove(id) != nil { return }
                 guard let data else {
                     task.didFailWithError(URLError(.fileDoesNotExist))
                     return
@@ -32,7 +41,9 @@ final class BookSchemeHandler: NSObject, WKURLSchemeHandler {
         }
     }
 
-    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {
+        stopped.insert(ObjectIdentifier(task))
+    }
 
     private func load(_ url: URL) -> (Data?, String) {
         let path = (url.path.removingPercentEncoding ?? url.path).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
