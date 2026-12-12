@@ -802,8 +802,11 @@ final class ReaderController: UIViewController {
             UIView.animate(withDuration: 0.25) { self.positionPanes() }
             // WebKit can be slow to widen its scroll area after a chapter is laid out; when it lags,
             // the scroll view would spring back, so turn the page ourselves.
-            if pane.scrollAreaLags {
-                let moved = sv.contentOffset.x - CGFloat(pane.dragStartScreen) * pane.pageWidth
+            // Also when a quick swipe didn't move the page at all: right after a chapter grows, WebKit can
+            // swallow the drag while it resizes, and the swipe would otherwise do nothing.
+            let moved = sv.contentOffset.x - CGFloat(pane.dragStartScreen) * pane.pageWidth
+            let swallowed = abs(moved) < 2 && abs(velocity) > 0.5
+            if pane.scrollAreaLags || swallowed {
                 let dir = velocity > 0.25 || moved > pane.pageWidth * 0.3 ? 1 : (velocity < -0.25 || moved < -pane.pageWidth * 0.3 ? -1 : 0)
                 let target = pane.dragStartScreen + dir
                 if dir != 0, target >= 0, target < pane.screens {
