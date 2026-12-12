@@ -28,8 +28,8 @@ struct FolioApp: App {
                 SyncEngine.shared.start()
                 Task { await SyncEngine.shared.syncNow() }
             case .background:
-                Library.shared.flush()
                 AudioPlayer.shared.save()
+                Library.shared.flush()
             default: break
             }
         }

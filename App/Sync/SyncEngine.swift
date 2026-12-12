@@ -49,6 +49,7 @@ final class SyncEngine {
         if stale, let fresh = try? url.bookmarkData() { UserDefaults.standard.set(fresh, forKey: bookmarkKey) }
         folderURL = url
         folderName = url.lastPathComponent
+        Store.setBooksBackedUp(false)
         startTimer()
         Task { await syncNow() }
     }
@@ -65,6 +66,7 @@ final class SyncEngine {
         folderName = url.lastPathComponent
         lastPushed = nil
         seen = [:]
+        Store.setBooksBackedUp(false)
         startTimer()
         uploadBooks(Library.shared.books)
         await syncNow()
@@ -75,6 +77,7 @@ final class SyncEngine {
         folderURL = nil
         folderName = nil
         UserDefaults.standard.removeObject(forKey: bookmarkKey)
+        Store.setBooksBackedUp(true)
         timer?.invalidate()
         status = ""
     }
@@ -107,7 +110,21 @@ final class SyncEngine {
 
     func pushNow() async { await push() }
 
+    @ObservationIgnored private var pushing = false
+    @ObservationIgnored private var pushAgain = false
+
     private func push() async {
+        // One write at a time, and always finish with the newest snapshot.
+        if pushing { pushAgain = true; return }
+        pushing = true
+        defer { pushing = false }
+        repeat {
+            pushAgain = false
+            await pushOnce()
+        } while pushAgain
+    }
+
+    private func pushOnce() async {
         guard let devices = devicesFolder else { return }
         let snapshot = Library.shared.snapshot
         guard let content = try? JSONEncoder.folio.encode(snapshot) else { return }
@@ -116,11 +133,12 @@ final class SyncEngine {
         if content == lastPushed, exists { return }
         let file = DeviceFile(deviceID: Self.deviceID, deviceName: UIDevice.current.model, savedAt: .now, library: snapshot)
         guard let data = try? JSONEncoder.folio.encode(file) else { return }
-        lastPushed = content
-        await run {
+        let ok = await run {
             try? FileManager.default.createDirectory(at: devices, withIntermediateDirectories: true)
-            Coordinated.write(data, to: url)
+            return Coordinated.write(data, to: url)
         }
+        // Remember it only once it's really written, so a failed write is tried again.
+        if ok { lastPushed = content }
     }
 
     func uploadBooks(_ records: [BookRecord]) {
@@ -167,9 +185,12 @@ final class SyncEngine {
                 let real = Coordinated.realName(name)
                 guard real.hasSuffix(".json"), !real.hasPrefix(me) else { continue }
                 let url = devices.appendingPathComponent(real)
-                let changed = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-                // Not downloaded yet (no date), or changed since we last looked: read it.
-                if let changed, known[real] == changed { continue }
+                // Ask iCloud for the latest copy, and only skip a file we've read whose local copy is current.
+                try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+                let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .ubiquitousItemDownloadingStatusKey])
+                let changed = values?.contentModificationDate
+                let current = values?.ubiquitousItemDownloadingStatus.map { $0 == .current } ?? true
+                if current, let changed, known[real] == changed { continue }
                 if let data = Coordinated.read(url), let f = try? JSONDecoder.folio.decode(DeviceFile.self, from: data) {
                     out.append(f)
                     if let changed { dates[real] = changed }
@@ -249,11 +270,14 @@ enum Coordinated {
         return result
     }
 
-    static func write(_ data: Data, to url: URL) {
+    @discardableResult
+    static func write(_ data: Data, to url: URL) -> Bool {
         var error: NSError?
+        var ok = false
         NSFileCoordinator().coordinate(writingItemAt: url, options: .forReplacing, error: &error) { u in
-            try? data.write(to: u, options: .atomic)
+            ok = (try? data.write(to: u, options: .atomic)) != nil
         }
+        return ok && error == nil
     }
 
     static func copy(from local: URL, to target: URL) {

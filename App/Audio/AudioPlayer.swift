@@ -32,6 +32,11 @@ final class AudioPlayer {
     @ObservationIgnored private var statusWatch: NSKeyValueObservation?
     @ObservationIgnored private var chapterSleepObserver: Any?
     @ObservationIgnored private var sessionWatchers: [NSObjectProtocol] = []
+    /// Something changed here (listening, a seek, a pause) that hasn't been saved yet. Saving only then means a
+    /// paused copy never stamps an old position as new and overwrites progress from another device.
+    @ObservationIgnored private var dirty = false
+    /// When the system last paused us (a call can do that just before its interruption notice arrives).
+    @ObservationIgnored private var systemPausedAt: Date?
 
     var duration: Double { manifest?.duration ?? 0 }
     var chapterIndex: Int {
@@ -66,6 +71,7 @@ final class AudioPlayer {
         NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.isPlaying = false
+                self?.dirty = true
                 if let id = self?.bookID { Library.shared.setFinished(id, true) }
                 self?.save()
             }
@@ -77,6 +83,8 @@ final class AudioPlayer {
                 guard let self, self.player === player else { return }
                 if paused && self.isPlaying {
                     self.isPlaying = false
+                    self.systemPausedAt = Date()
+                    self.dirty = true
                     self.save()
                     self.updateNowPlaying()
                 }
@@ -89,6 +97,7 @@ final class AudioPlayer {
 
     private func tick(_ t: Double) {
         guard t.isFinite else { return }
+        if isPlaying, abs(t - time) > 0.01 { dirty = true }
         time = t
         if let end = sleepEndsAt, Date() >= end { pause(); sleepEndsAt = nil }
         // Only save while playing, so a paused copy never overwrites newer progress from another device.
@@ -120,7 +129,9 @@ final class AudioPlayer {
                 let player = AudioPlayer.shared
                 switch type {
                 case .began?:
-                    if player.isPlaying { player.resumeAfterInterruption = true }
+                    let justPaused = player.systemPausedAt.map { Date().timeIntervalSince($0) < 1.5 } ?? false
+                    if player.isPlaying || justPaused { player.resumeAfterInterruption = true }
+                    if player.isPlaying { player.dirty = true }
                     player.isPlaying = false
                     player.save()
                     player.updateNowPlaying()
@@ -148,6 +159,7 @@ final class AudioPlayer {
         if !isPlaying, let id = bookID, let synced = Library.shared.state(id).locator.audioTime, abs(synced - time) > 2 {
             time = synced
             player.seek(to: CMTime(seconds: synced, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+            if sleepAtChapterEnd { armChapterSleep() }
         }
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, policy: .longFormAudio)
         try? AVAudioSession.sharedInstance().setActive(true)
@@ -159,6 +171,8 @@ final class AudioPlayer {
 
     func pause() {
         player?.pause()
+        if isPlaying { dirty = true }
+        resumeAfterInterruption = false
         isPlaying = false
         save()
         updateNowPlaying()
@@ -170,6 +184,7 @@ final class AudioPlayer {
         let clamped = max(0, min(duration - 0.5, t))
         time = clamped
         player?.seek(to: CMTime(seconds: clamped, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        dirty = true
         save()
         updateNowPlaying()
         if sleepAtChapterEnd { armChapterSleep() }
@@ -193,6 +208,11 @@ final class AudioPlayer {
         if let o = chapterSleepObserver { player?.removeTimeObserver(o) }
         chapterSleepObserver = nil
         statusWatch = nil
+        sleepAtChapterEnd = false
+        sleepEndsAt = nil
+        resumeAfterInterruption = false
+        systemPausedAt = nil
+        dirty = false
         player?.pause()
         player = nil
         isPlaying = false
@@ -201,7 +221,8 @@ final class AudioPlayer {
     }
 
     func save() {
-        guard let id = bookID, duration > 0 else { return }
+        guard dirty, let id = bookID, duration > 0 else { return }
+        dirty = false
         lastSave = Date()
         let t = time, d = duration
         Library.shared.updateState(id) {

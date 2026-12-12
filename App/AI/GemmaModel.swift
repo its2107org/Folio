@@ -218,8 +218,13 @@ actor GemmaRunner {
         loading = task
         do {
             let c = try await task.value
-            // Only keep it if nobody let the model go while it was loading.
-            if loading == task { container = c; loading = nil }
+            // Only keep it if nobody let the model go while it was loading (memory warning, background).
+            guard loading == task else {
+                MLX.Memory.clearCache()
+                throw CancellationError()
+            }
+            container = c
+            loading = nil
             return c
         } catch {
             if loading == task { loading = nil }

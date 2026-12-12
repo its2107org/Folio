@@ -262,6 +262,7 @@ final class Library {
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(600))
             guard !Task.isCancelled, let self else { return }
+            self.saveTask = nil
             self.saveNow(sync: sync)
         }
     }
@@ -270,11 +271,10 @@ final class Library {
         let saved = snapshot
         writer.async {
             guard let data = try? JSONEncoder.folio.encode(saved) else { return }
-            let fm = FileManager.default
             // Keep the last good copy before replacing it.
-            if Self.load(Store.libraryURL) != nil {
-                try? fm.removeItem(at: Store.libraryBackupURL)
-                try? fm.copyItem(at: Store.libraryURL, to: Store.libraryBackupURL)
+            if let previous = try? Data(contentsOf: Store.libraryURL),
+               (try? JSONDecoder.folio.decode(Saved.self, from: previous)) != nil {
+                try? previous.write(to: Store.libraryBackupURL, options: .atomic)
             }
             try? data.write(to: Store.libraryURL, options: .atomic)
         }
@@ -288,6 +288,7 @@ final class Library {
         widgetTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(8))
             guard !Task.isCancelled, let self else { return }
+            self.widgetTask = nil
             WidgetBridge.publish(library: self)
         }
     }

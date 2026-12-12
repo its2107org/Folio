@@ -102,14 +102,13 @@ enum Collections {
         let titleHit = titleWords.contains { w in
             title.range(of: "\\b\(w)\\b", options: .regularExpression) != nil
         }
-        if titleHit && !title.contains("novel") { return true }
-        // A novel says so; trust that over anything else in the blurb.
-        if about.range(of: #"\b(a|this|the|her|his|their|debut|new|first|second|latest|gripping|stunning) (\w+ )?novel\b"#, options: .regularExpression) != nil { return false }
+        if titleHit && title.range(of: #"\bnovel\b"#, options: .regularExpression) == nil { return true }
         let phrases = [#"\b(a|this|the|new|first|latest|brilliant|stunning|remarkable)( \w+){0,2} (collection|anthology|book) of (\w+ ){0,2}(stories|essays|novellas|short fiction|tales)\b"#,
                        #"\b(these|eight|nine|ten|eleven|twelve|seven|six|five|\d+) (\w+ ){0,2}(stories|essays|novellas|tales)\b"#,
                        #"\bshort story collection\b"#, #"\bstory collection\b"#, #"\bessay collection\b"#,
                        #"\b(colecci[oó]n|antolog[ií]a|libro|volumen) de (\w+ ){0,2}(relatos|cuentos|ensayos)\b"#,
                        #"\b(estos|estas|seis|siete|ocho|nueve|diez|once|doce|\d+) (\w+ ){0,2}(relatos|cuentos|ensayos)\b"#]
+        // A clear statement that it's a collection wins (an author bio can mention their "debut novel").
         return phrases.contains { about.range(of: $0, options: .regularExpression) != nil }
     }
 }
@@ -172,7 +171,7 @@ final class AssistantNotes {
     func noteProgress(bookID: String, chapter: Int) {
         defer { lastChapter[bookID] = chapter }
         guard let previous = lastChapter[bookID], chapter > previous, AssistantSettings.prepareNotes,
-              let engine = try? AssistantEngine.current(),
+              let engine = try? AssistantEngine.current(), engine == .claude,
               let record = Library.shared.book(bookID), let pub = Library.shared.publication(bookID) else { return }
         let order = pub.spine.indices.filter { pub.spine[$0].linear }
         let finished = order.filter { $0 < chapter && note(bookID, $0) == nil }.suffix(engine == .claude ? 40 : 3)
@@ -413,10 +412,18 @@ final class AskSession {
 
     func cancel() { task?.cancel() }
 
+    private var runID = 0
+
     func run(_ context: AskContext, point: ReadingPoint) {
         task?.cancel()
+        runID += 1
+        let id = runID
         text = ""; error = nil; status = ""; working = true
         task = Task {
+            defer {
+                // A cancelled earlier run mustn't tidy up over the one that replaced it.
+                if id == runID { working = false; status = "" }
+            }
             do {
                 let engine = try AssistantEngine.current()
                 do {
@@ -434,8 +441,6 @@ final class AskSession {
                     ?? ((error as? URLError)?.code == .notConnectedToInternet ? AssistantError.offline.errorDescription : nil)
                     ?? "Couldn't get an answer just now. Try again in a moment."
             }
-            working = false
-            status = ""
         }
     }
 
@@ -582,7 +587,7 @@ final class AskSession {
         // In the chapter you're in, only matches before your page (the search itself reads the whole chapter).
         let seenHere = Mentions.count(of: term, in: point.currentChapterSoFar)
         mentionHits = BookSearch.search(bookID: point.bookID, publication: point.publication, query: term, upTo: point.chapter, limit: 200)
-            .filter { $0.chapter < point.chapter || ($0.chapter == point.chapter && $0.occurrence < seenHere) }
+            .filter { ($0.chapter < point.chapter && !point.isCollection) || ($0.chapter == point.chapter && $0.occurrence < seenHere) }
         status = all.isEmpty ? "Thinking…" : "Reading \(all.count) mention\(all.count == 1 ? "" : "s")…"
         let system = """
         You explain things to a reader partway through a book. Use ONLY the passages given, which all come from before the reader's current point (ignore anything you may know about this book from elsewhere); never reveal, hint at or guess anything later. If the book doesn't explain the term, you may give a brief general definition, clearly labelled "Generally:", with nothing about this book's plot. Plain British English, Markdown, no preamble.
@@ -622,13 +627,17 @@ final class AskSession {
         try await ensureNotes(point, engine)
         status = "Thinking…"
         // Pull in passages that share the question's key words.
-        let stop: Set<String> = ["what", "when", "where", "which", "who", "whom", "why", "how", "does", "did", "the", "and", "that", "this", "with", "from", "have", "has", "was", "were", "about", "into", "they", "their", "there", "would", "could", "should", "been", "being", "is", "are"]
+        let stop: Set<String> = ["what", "when", "where", "which", "who", "whom", "why", "how", "does", "did", "the", "and", "that", "this", "with", "from", "have", "has", "was", "were", "about", "into", "they", "their", "there", "would", "could", "should", "been", "being", "is", "are", "do", "can", "tell", "me", "him", "her", "his", "she", "he", "it", "in", "on", "of", "to", "an", "you", "for", "at", "so", "far", "yet", "now", "will", "has", "had", "be", "my", "we", "us", "explain", "remind"]
         // Keep names however short (Sam, Ned, Jo) and other words of four letters or more.
-        let raw = q.split { !$0.isLetter && $0 != "'" && $0 != "’" }.map(String.init)
+        let raw = q.split { !$0.isLetter && $0 != "'" && $0 != "’" }.map { part -> String in
+            var w = String(part)
+            for suffix in ["'s", "’s", "'", "’"] where w.hasSuffix(suffix) { w = String(w.dropLast(suffix.count)) }
+            return w
+        }.filter { !$0.isEmpty }
         var words: [String] = []
-        for (i, w) in raw.enumerated() {
+        for w in raw {
             let lower = w.lowercased()
-            let isName = i > 0 && w.first?.isUppercase == true && w.count >= 2
+            let isName = w.first?.isUppercase == true && w.count >= 2
             guard !stop.contains(lower), isName || lower.count > 3, !words.contains(where: { $0.lowercased() == lower }) else { continue }
             words.append(w)
         }

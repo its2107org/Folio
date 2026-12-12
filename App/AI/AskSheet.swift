@@ -70,6 +70,7 @@ struct AskSheet: View {
         let current = scope ?? Collections.scope(bookID: model.bookID, model.publication)
         return Menu {
             Picker("Use", selection: Binding(get: { current }, set: { new in
+                guard new != current else { return }
                 Collections.setScope(new, bookID: model.bookID)
                 scope = new
                 session.cancel()

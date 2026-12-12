@@ -10,15 +10,18 @@ enum Store {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         let url = base.appendingPathComponent("Folio", isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        // Your places and highlights (the small library file) go into iPhone backups; the books themselves
-        // don't, since they can be gigabytes and are already in your sync folder or wherever you got them.
-        var books = url.appendingPathComponent("Books", isDirectory: true)
-        try? FileManager.default.createDirectory(at: books, withIntermediateDirectories: true)
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try? books.setResourceValues(values)
         return url
     }()
+
+    /// Books stay out of iPhone backups only while they're also kept in a sync folder (they can be gigabytes);
+    /// without one, the backup is their only copy, so they go in.
+    static func setBooksBackedUp(_ backedUp: Bool) {
+        var books = booksDir
+        try? FileManager.default.createDirectory(at: books, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = !backedUp
+        try? books.setResourceValues(values)
+    }
 
     static var libraryURL: URL { root.appendingPathComponent("library.json") }
     static var libraryBackupURL: URL { root.appendingPathComponent("library-backup.json") }
