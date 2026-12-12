@@ -23,12 +23,15 @@ final class AudioPlayer {
     var time: Double = 0
     var rate: Double = AudioSettings.rate { didSet { AudioSettings.rate = rate; if isPlaying { player?.rate = Float(rate) }; updateNowPlaying() } }
     var sleepEndsAt: Date?
-    var sleepAtChapterEnd = false
+    var sleepAtChapterEnd = false { didSet { armChapterSleep() } }
 
     @ObservationIgnored private var player: AVPlayer?
     @ObservationIgnored private var observer: Any?
     @ObservationIgnored private var lastSave = Date.distantPast
     @ObservationIgnored private var commandsReady = false
+    @ObservationIgnored private var statusWatch: NSKeyValueObservation?
+    @ObservationIgnored private var chapterSleepObserver: Any?
+    @ObservationIgnored private var sessionWatchers: [NSObjectProtocol] = []
 
     var duration: Double { manifest?.duration ?? 0 }
     var chapterIndex: Int {
@@ -67,7 +70,20 @@ final class AudioPlayer {
                 self?.save()
             }
         }
+        // Keep the play button honest when something else pauses the audio (a call, Siri, headphones out).
+        statusWatch = p.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
+            let paused = player.timeControlStatus == .paused
+            Task { @MainActor in
+                guard let self, self.player === player else { return }
+                if paused && self.isPlaying {
+                    self.isPlaying = false
+                    self.save()
+                    self.updateNowPlaying()
+                }
+            }
+        }
         setUpCommands()
+        watchSession()
         updateNowPlaying()
     }
 
@@ -75,12 +91,64 @@ final class AudioPlayer {
         guard t.isFinite else { return }
         time = t
         if let end = sleepEndsAt, Date() >= end { pause(); sleepEndsAt = nil }
-        if sleepAtChapterEnd, t >= chapterEnd - 0.6 { pause(); sleepAtChapterEnd = false }
-        if Date().timeIntervalSince(lastSave) > 5 { save() }
+        // Only save while playing, so a paused copy never overwrites newer progress from another device.
+        if isPlaying, Date().timeIntervalSince(lastSave) > 5 { save() }
     }
+
+    /// Stop exactly at the end of this chapter, whatever the speed (checking twice a second missed it at 2x and 3x).
+    private func armChapterSleep() {
+        if let o = chapterSleepObserver { player?.removeTimeObserver(o) }
+        chapterSleepObserver = nil
+        guard sleepAtChapterEnd, let player else { return }
+        let end = max(time + 0.1, chapterEnd - 0.25)
+        chapterSleepObserver = player.addBoundaryTimeObserver(forTimes: [NSValue(time: CMTime(seconds: end, preferredTimescale: 600))], queue: .main) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.sleepAtChapterEnd else { return }
+                self.pause()
+                self.sleepAtChapterEnd = false
+            }
+        }
+    }
+
+    private func watchSession() {
+        guard sessionWatchers.isEmpty else { return }
+        let nc = NotificationCenter.default
+        sessionWatchers.append(nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { n in
+            let type = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init)
+            let options = AVAudioSession.InterruptionOptions(rawValue: (n.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt) ?? 0)
+            MainActor.assumeIsolated {
+                let player = AudioPlayer.shared
+                switch type {
+                case .began?:
+                    if player.isPlaying { player.resumeAfterInterruption = true }
+                    player.isPlaying = false
+                    player.save()
+                    player.updateNowPlaying()
+                case .ended?:
+                    if player.resumeAfterInterruption, options.contains(.shouldResume) { player.play() }
+                    player.resumeAfterInterruption = false
+                default: break
+                }
+            }
+        })
+        sessionWatchers.append(nc.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { n in
+            let reason = (n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init)
+            MainActor.assumeIsolated {
+                // Headphones unplugged: iPhone pauses; make sure Folio agrees.
+                if reason == .oldDeviceUnavailable, AudioPlayer.shared.isPlaying { AudioPlayer.shared.pause() }
+            }
+        })
+    }
+
+    @ObservationIgnored private var resumeAfterInterruption = false
 
     func play() {
         guard let player else { return }
+        // Listened further on another device while this one was paused? Pick up from there.
+        if !isPlaying, let id = bookID, let synced = Library.shared.state(id).locator.audioTime, abs(synced - time) > 2 {
+            time = synced
+            player.seek(to: CMTime(seconds: synced, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        }
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, policy: .longFormAudio)
         try? AVAudioSession.sharedInstance().setActive(true)
         player.playImmediately(atRate: Float(rate))
@@ -104,6 +172,7 @@ final class AudioPlayer {
         player?.seek(to: CMTime(seconds: clamped, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         save()
         updateNowPlaying()
+        if sleepAtChapterEnd { armChapterSleep() }
     }
 
     func skip(_ seconds: Double) { seek(to: time + seconds) }
@@ -121,6 +190,9 @@ final class AudioPlayer {
     func stop() {
         if let observer { player?.removeTimeObserver(observer) }
         observer = nil
+        if let o = chapterSleepObserver { player?.removeTimeObserver(o) }
+        chapterSleepObserver = nil
+        statusWatch = nil
         player?.pause()
         player = nil
         isPlaying = false
@@ -157,7 +229,7 @@ final class AudioPlayer {
         }
     }
 
-    private func updateNowPlaying() {
+    fileprivate func updateNowPlaying() {
         guard let id = bookID, let manifest else {
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             return
