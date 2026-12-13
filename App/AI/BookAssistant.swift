@@ -448,6 +448,7 @@ final class AskSession {
     }
 
     private func answer(_ context: AskContext, _ point: ReadingPoint, _ engine: AssistantEngine) async throws {
+        try Task.checkCancellation()
         text = ""
         engineLabel = engine == .claude ? "Claude" : "On this device"
         switch context.mode {
@@ -590,6 +591,7 @@ final class AskSession {
         let term = context.term
         status = "Finding every mention so far…"
         let all = await Task.detached(priority: .userInitiated) { Mentions.passages(of: term, in: point) }.value
+        try Task.checkCancellation()
         mentionCount = all.count
         // In the chapter you're in, only matches before your page (the search itself reads the whole chapter).
         let seenHere = Mentions.count(of: term, in: point.currentChapterSoFar)
@@ -635,7 +637,7 @@ final class AskSession {
         try await ensureNotes(point, engine)
         status = "Thinking…"
         // Pull in passages that share the question's key words.
-        let stop: Set<String> = ["what", "when", "where", "which", "who", "whom", "why", "how", "does", "did", "the", "and", "that", "this", "with", "from", "have", "has", "was", "were", "about", "into", "they", "their", "there", "would", "could", "should", "been", "being", "is", "are", "do", "can", "tell", "me", "him", "her", "his", "she", "he", "it", "in", "on", "of", "to", "an", "you", "for", "at", "so", "far", "yet", "now", "will", "has", "had", "be", "my", "we", "us", "explain", "remind"]
+        let stop: Set<String> = ["what", "when", "where", "which", "who", "whom", "why", "how", "does", "did", "the", "and", "that", "this", "with", "from", "have", "has", "was", "were", "about", "into", "they", "their", "there", "would", "could", "should", "been", "being", "is", "are", "do", "can", "tell", "me", "him", "her", "his", "she", "he", "it", "in", "on", "of", "to", "an", "you", "for", "at", "so", "far", "yet", "now", "will", "has", "had", "be", "my", "we", "us", "explain", "remind", "summarise", "summarize", "list", "then", "also", "please", "describe", "any", "just", "current", "chapter", "characters", "main"]
         // Keep names however short (Sam, Ned, Jo) and other words of four letters or more.
         let raw = q.split { !$0.isLetter && $0 != "'" && $0 != "’" }.map { part -> String in
             var w = String(part)

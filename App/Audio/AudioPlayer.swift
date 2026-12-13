@@ -146,8 +146,10 @@ final class AudioPlayer {
             let reason = (n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init)
             MainActor.assumeIsolated {
                 // Headphones unplugged: iPhone pauses; make sure Folio agrees.
-                if reason == .oldDeviceUnavailable, AudioPlayer.shared.isPlaying { AudioPlayer.shared.pause() }
-                AudioPlayer.shared.systemPausedAt = nil
+                if reason == .oldDeviceUnavailable {
+                    if AudioPlayer.shared.isPlaying { AudioPlayer.shared.pause() }
+                    AudioPlayer.shared.systemPausedAt = nil
+                }
             }
         })
     }

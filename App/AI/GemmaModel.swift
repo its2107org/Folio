@@ -214,7 +214,8 @@ actor GemmaRunner {
     func load() async throws -> ModelContainer {
         if let container { return container }
         if let existing = loading {
-            let c = try await existing.value
+            let c: ModelContainer
+            do { c = try await existing.value } catch is CancellationError { throw GemmaError.lowMemory }
             guard loading == existing || container != nil else { throw GemmaError.lowMemory }
             return c
         }
@@ -232,8 +233,9 @@ actor GemmaRunner {
             loading = nil
             return c
         } catch {
-            if loading == task { loading = nil }
-            throw error
+            if loading == task { loading = nil; throw error }
+            // Let go mid-load: hand over to Apple's model rather than giving no answer.
+            throw GemmaError.lowMemory
         }
     }
 
