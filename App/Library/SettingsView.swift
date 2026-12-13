@@ -33,6 +33,8 @@ struct SettingsView: View {
                 if case .success(let url) = result { Task { await sync.choose(folder: url) } }
             }
         }
+        // Said once: gone after Settings closes.
+        .onDisappear { sync.notice = nil }
     }
 
     private var syncSection: some View {
@@ -53,8 +55,6 @@ struct SettingsView: View {
             }
         } header: {
             Text("iPhone and iPad")
-                // Said once: gone after Settings closes.
-                .onDisappear { sync.notice = nil }
         } footer: {
             if let notice = sync.notice {
                 Text(notice)

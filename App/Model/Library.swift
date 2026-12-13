@@ -233,6 +233,8 @@ final class Library {
                 let mine = books[i]
                 var merged = mine
                 if let o = record.lastOpenedAt, o > (mine.lastOpenedAt ?? .distantPast) { merged.lastOpenedAt = o }
+                // The latest add wins, so a re-add isn't undone by an older deletion seen through a third device.
+                if record.addedAt > mine.addedAt { merged.addedAt = record.addedAt }
                 if record.finishedAt != mine.finishedAt, let o = record.finishedAt, o > (mine.lastOpenedAt ?? .distantPast) { merged.finishedAt = o }
                 if merged != mine { books[i] = merged; changed = true }
             } else {

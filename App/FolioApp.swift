@@ -98,20 +98,23 @@ final class AppModel {
         }
         if record.isAudio {
             if reading != nil { reading = nil }
-            AudioPlayer.shared.load(record)
-            library.markOpened(id)
             if listening?.id == record.id { return }
             if listening != nil { listening = nil }
+            let show = {
+                AudioPlayer.shared.load(record)
+                Library.shared.markOpened(record.id)
+                self.listening = record
+            }
             // Same wait as for books: a screen still sliding away would swallow the player.
             let wait = 0.6 - Date().timeIntervalSince(closedAt)
-            guard wait > 0 else { listening = record; return }
+            guard wait > 0 else { show(); return }
             let token = UUID()
             pendingOpen = token
             DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
                 guard self.pendingOpen == token else { return }
                 self.pendingOpen = nil
                 guard self.reading == nil, self.listening == nil, Library.shared.book(record.id) != nil else { return }
-                self.listening = record
+                show()
             }
             return
         }

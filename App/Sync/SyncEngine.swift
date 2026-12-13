@@ -163,6 +163,8 @@ final class SyncEngine {
             return Coordinated.write(data, to: url)
         }
         // Remember it only once it's really written, so a failed write is tried again.
+        // Only for the folder it was written to (the folder may have been changed meanwhile).
+        guard devices == devicesFolder else { return false }
         if ok { lastPushed = content }
         return ok
     }
@@ -170,9 +172,10 @@ final class SyncEngine {
     func uploadBooks(_ records: [BookRecord]) {
         guard let books = booksFolder else { return }
         let items = records.map { ($0, Store.originalURL($0.id, ext: $0.originalExtension)) }
+        let me = Self.deviceID
         io.async {
             try? FileManager.default.createDirectory(at: books, withIntermediateDirectories: true)
-            Coordinated.sweepPartials(in: books)
+            Coordinated.sweepPartials(in: books, me: me)
             for (record, local) in items {
                 let target = books.appendingPathComponent(record.syncFileName)
                 guard FileManager.default.fileExists(atPath: local.path) else { continue }
@@ -180,8 +183,10 @@ final class SyncEngine {
                 // A copy cut short (for example Folio closed mid-copy) is redone: only a full-size file counts.
                 // nil: can't tell (for example a copy that's only in iCloud and reports no size), so it's left alone.
                 var complete = Self.isComplete(target, record: record, local: local)
-                if complete == false || (complete == nil && !placeholder) {
-                    _ = Coordinated.copyWhole(from: local, to: target)
+                // Copy only when the shared copy is surely missing or surely the wrong size.
+                let absent = !placeholder && !FileManager.default.fileExists(atPath: target.path)
+                if complete == false || absent {
+                    _ = Coordinated.copyWhole(from: local, to: target, me: me)
                     complete = Self.isComplete(target, record: record, local: local)
                 }
                 // Only once iCloud really has the whole file does the book leave this phone's backups; until then
@@ -215,8 +220,8 @@ final class SyncEngine {
         pushTask?.cancel()
         Task {
             guard await push() else { return }
-            // Added again meanwhile: keep it.
-            guard Library.shared.book(record.id) == nil else { return }
+            // Added again meanwhile, or a different sync folder now: leave it.
+            guard Library.shared.book(record.id) == nil, booksFolder == books else { return }
             let target = books.appendingPathComponent(record.syncFileName)
             await run { Coordinated.delete(target) }
         }
@@ -234,7 +239,8 @@ final class SyncEngine {
                 guard let deletedAt = removed[id] else { continue }
                 let url = books.appendingPathComponent(name)
                 // A copy written after the deletion belongs to a re-add that hasn't reached this device yet.
-                let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+                // (Copies are stamped with the time they were made. No readable date: leave it.)
+                guard let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate else { continue }
                 if date < deletedAt { Coordinated.delete(url) }
             }
         }
@@ -276,14 +282,18 @@ final class SyncEngine {
                 let current = values?.ubiquitousItemDownloadingStatus.map { $0 == .current } ?? true
                 if current, let changed, known[real] == changed { continue }
                 guard let data = Coordinated.read(url) else { continue }
+                let own = real.hasPrefix(me)
+                // Is what we read iCloud's latest copy?
+                let latest = (try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]))?.ubiquitousItemDownloadingStatus == .current
                 if let f = try? JSONDecoder.folio.decode(DeviceFile.self, from: data) {
-                    if real.hasPrefix(me) { ownChecked = true }
+                    // Our own file counts as checked only once it's the latest copy (an older one could miss places).
+                    if own, latest { ownChecked = true }
                     out.append(f)
-                    if let changed { dates[real] = changed }
-                } else if real.hasPrefix(me) {
+                    // Our own file is never marked as seen, so it's read again until the recovery is done.
+                    if let changed, !own { dates[real] = changed }
+                } else if own, latest {
                     // Only a fully downloaded copy that still can't be read counts as broken.
-                    let status = (try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]))?.ubiquitousItemDownloadingStatus
-                    if status == nil || status == .current { ownBroken = true }
+                    ownBroken = true
                 }
             }
             return (out, dates, ownChecked, ownBroken)
@@ -296,6 +306,9 @@ final class SyncEngine {
                 if await Library.shared.saveAndWait() {
                     Library.shared.recovered = false
                     ownFileFailures = 0
+                } else {
+                    status = "Couldn't save your library. Your iPhone's storage may be full."
+                    return
                 }
             } else if ownBroken {
                 ownFileFailures += 1
@@ -320,9 +333,6 @@ final class SyncEngine {
                 }
             }
         }
-        // Now that deletions from other devices are in, give any book whose upload failed (or never happened)
-        // another go; finished ones are skipped.
-        uploadBooks(Library.shared.books.filter { Library.shared.isAvailable($0.id) })
         for f in files where f.deviceID != me && !otherDevices.contains(f.deviceName) { otherDevices.append(f.deviceName) }
 
         // 2. Fetch any books this device doesn't have yet.
@@ -354,16 +364,22 @@ final class SyncEngine {
             if let record = added.first {
                 // Tidy it into the Books folder under its stable name.
                 let target = books.appendingPathComponent(record.syncFileName)
-                await run { Coordinated.move(url, to: target) }
+                await run { Coordinated.move(url, to: target); Coordinated.touch(target) }
             }
         }
 
-        if await push() { await sweepDeleted(in: books) }
+        let pushed = await push()
+        if pushed { await sweepDeleted(in: books) }
+        // Now that deletions from other devices are in and this device's file says which books it has,
+        // give any book whose upload failed (or never happened) another go; finished ones are skipped.
+        uploadBooks(Library.shared.books.filter { Library.shared.isAvailable($0.id) })
         if Library.shared.recovered {
             status = "Still checking this device's synced copy…"
-        } else {
+        } else if pushed {
             lastSynced = .now
             status = ""
+        } else {
+            status = "Couldn't update the sync folder. Trying again shortly."
         }
     }
 
@@ -418,8 +434,8 @@ enum Coordinated {
 
     /// Copy under a temporary name in the same folder, then rename, so a copy that's cut short never
     /// sits under the real name.
-    static func copyWhole(from local: URL, to target: URL) -> Bool {
-        let partial = target.deletingLastPathComponent().appendingPathComponent(".partial-\(target.lastPathComponent)")
+    static func copyWhole(from local: URL, to target: URL, me: String) -> Bool {
+        let partial = target.deletingLastPathComponent().appendingPathComponent(".partial-\(me)-\(target.lastPathComponent)")
         var error: NSError?
         var copied = false
         NSFileCoordinator().coordinate(writingItemAt: partial, options: .forReplacing, error: &error) { u in
@@ -436,16 +452,27 @@ enum Coordinated {
             }
         }
         if !ok { delete(partial) }
+        // A copy keeps the original's date; stamp it with now, so other devices can tell it's newer than a deletion.
+        if ok { touch(target) }
         return ok && error == nil
     }
 
-    /// Half-made copies left behind when Folio was closed mid-copy (older than an hour, so never one in progress).
-    static func sweepPartials(in folder: URL) {
+    static func touch(_ url: URL) {
+        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
+    }
+
+    /// Half-made copies left behind when Folio was closed mid-copy. This device's own go at once (uploads run one
+    /// at a time, so none is in progress); another device's only when it's a plain file untouched for a day.
+    static func sweepPartials(in folder: URL, me: String) {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        for name in names where realName(name).hasPrefix(".partial-") {
-            let url = folder.appendingPathComponent(realName(name))
-            let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
-            if date < Date().addingTimeInterval(-3600) { delete(url) }
+        for name in names {
+            let real = realName(name)
+            guard real.hasPrefix(".partial-") else { continue }
+            let url = folder.appendingPathComponent(real)
+            if real.hasPrefix(".partial-\(me)-") { delete(url); continue }
+            guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey]),
+                  values.isRegularFile == true, let date = values.contentModificationDate else { continue }
+            if date < Date().addingTimeInterval(-86_400) { delete(url) }
         }
     }
 
