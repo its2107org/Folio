@@ -221,8 +221,7 @@ final class Library {
         for (id, date) in other.removed where (removed[id] ?? .distantPast) < date {
             if let b = book(id), b.addedAt > date { continue } // re-added since
             removed[id] = date
-            if let gone = book(id) {
-                SyncEngine.shared.removeShared(gone)
+            if books.contains(where: { $0.id == id }) {
                 books.removeAll { $0.id == id }
                 states[id] = nil
                 try? FileManager.default.removeItem(at: Store.bookDir(id))
@@ -277,26 +276,32 @@ final class Library {
         }
     }
 
-    /// Save, and wait until it's really on disk.
-    func saveAndWait() async {
+    /// Save, and wait until it's really on disk. False if the write failed.
+    func saveAndWait() async -> Bool {
         saveTask?.cancel(); saveTask = nil
-        saveNow(sync: false)
-        await withCheckedContinuation { cont in writer.async { cont.resume() } }
+        let saved = snapshot
+        scheduleWidget()
+        return await withCheckedContinuation { cont in
+            writer.async { cont.resume(returning: Self.write(saved)) }
+        }
     }
 
     func saveNow(sync: Bool = true) {
         let saved = snapshot
-        writer.async {
-            guard let data = try? JSONEncoder.folio.encode(saved) else { return }
-            // Keep the last good copy before replacing it.
-            if let previous = try? Data(contentsOf: Store.libraryURL),
-               (try? JSONDecoder.folio.decode(Saved.self, from: previous)) != nil {
-                try? previous.write(to: Store.libraryBackupURL, options: .atomic)
-            }
-            try? data.write(to: Store.libraryURL, options: .atomic)
-        }
+        writer.async { _ = Self.write(saved) }
         scheduleWidget()
         if sync { SyncEngine.shared.stateChanged() }
+    }
+
+    /// Runs on the writer queue.
+    nonisolated private static func write(_ saved: Saved) -> Bool {
+        guard let data = try? JSONEncoder.folio.encode(saved) else { return false }
+        // Keep the last good copy before replacing it.
+        if let previous = try? Data(contentsOf: Store.libraryURL),
+           (try? JSONDecoder.folio.decode(Saved.self, from: previous)) != nil {
+            try? previous.write(to: Store.libraryBackupURL, options: .atomic)
+        }
+        return (try? data.write(to: Store.libraryURL, options: .atomic)) != nil
     }
 
     /// Wait until page turning settles before telling the widgets (they're rationed by iOS).

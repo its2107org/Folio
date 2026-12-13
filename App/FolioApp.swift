@@ -87,6 +87,8 @@ final class AppModel {
     }
 
     func open(_ id: String, catchUp: Bool = false) {
+        // Whatever was waiting to open is replaced by this.
+        pendingOpen = nil
         let library = Library.shared
         guard let record = library.book(id) else { notice = "That book isn't in your library any more."; return }
         guard library.isAvailable(id) else {
@@ -95,11 +97,22 @@ final class AppModel {
             return
         }
         if record.isAudio {
-            pendingOpen = nil
-            reading = nil
+            if reading != nil { reading = nil }
             AudioPlayer.shared.load(record)
             library.markOpened(id)
-            listening = record
+            if listening?.id == record.id { return }
+            if listening != nil { listening = nil }
+            // Same wait as for books: a screen still sliding away would swallow the player.
+            let wait = 0.6 - Date().timeIntervalSince(closedAt)
+            guard wait > 0 else { listening = record; return }
+            let token = UUID()
+            pendingOpen = token
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
+                guard self.pendingOpen == token else { return }
+                self.pendingOpen = nil
+                guard self.reading == nil, self.listening == nil, Library.shared.book(record.id) != nil else { return }
+                self.listening = record
+            }
             return
         }
         guard let publication = library.publication(id) else {

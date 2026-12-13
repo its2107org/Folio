@@ -53,8 +53,12 @@ struct SettingsView: View {
             }
         } header: {
             Text("iPhone and iPad")
+                // Said once: gone after Settings closes.
+                .onDisappear { sync.notice = nil }
         } footer: {
-            if !sync.status.isEmpty && sync.status != "Syncing…" {
+            if let notice = sync.notice {
+                Text(notice)
+            } else if !sync.status.isEmpty && sync.status != "Syncing…" {
                 Text(sync.status)
             } else {
                 Text("Choose the same iCloud Drive folder on iPhone and iPad.")
@@ -78,6 +82,7 @@ struct SettingsView: View {
                 Button("Remove key", role: .destructive) {
                     KeyStore.useWineAppKey = false
                     KeyStore.save(nil)
+                    AssistantNotes.shared.stopBackground()
                     hasKey = KeyStore.hasKey
                     fromWineApp = false
                 }
