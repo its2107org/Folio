@@ -148,7 +148,11 @@ enum SelfTest {
             write()
             AppModel.shared.open(id)
             let opened = await waitFor(15) { ReaderModel.active?.bookID == id && ReaderModel.active?.controller != nil }
-            guard opened, let model = ReaderModel.active else { fail("\(name): reader didn't open"); continue }
+            guard opened, let model = ReaderModel.active else {
+                let app = AppModel.shared
+                fail("\(name): reader didn't open (notice: \(app.notice ?? "none"), reading: \(app.reading?.id ?? "nil"), active: \(ReaderModel.active?.bookID ?? "nil"), controller: \(ReaderModel.active?.controller != nil))")
+                continue
+            }
             let start = Date()
             let paged = await waitFor(120) { model.paginationDone }
             if !paged { fail("\(name): page count never finished") }

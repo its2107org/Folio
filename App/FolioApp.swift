@@ -51,7 +51,11 @@ final class AppModel {
         static func == (a: Opened, b: Opened) -> Bool { a.id == b.id && a.catchUp == b.catchUp }
     }
 
-    var reading: Opened?
+    var reading: Opened? {
+        didSet { if reading == nil, oldValue != nil { closedAt = Date() } }
+    }
+    /// When the last book closed: a new full-screen book can't appear while the old one is still sliding away.
+    @ObservationIgnored private var closedAt = Date.distantPast
     var listening: BookRecord?
     var showSettings = false
     /// Which cover the open book should grow out of.
@@ -101,7 +105,13 @@ final class AppModel {
         if reading?.id == id && !catchUp { return }
         let next = Opened(record: record, publication: publication, catchUp: catchUp)
         if reading == nil {
-            reading = next
+            // A book that closed a moment ago may still be animating away; SwiftUI drops a new one shown on top of that.
+            let wait = 0.6 - Date().timeIntervalSince(closedAt)
+            if wait > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + wait) { if self.reading == nil { self.reading = next } }
+            } else {
+                reading = next
+            }
         } else {
             // Close the open book first, then open the new one.
             reading = nil
