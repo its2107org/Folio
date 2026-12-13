@@ -30,6 +30,8 @@ final class Library {
     @ObservationIgnored private var saveTask: Task<Void, Never>?
 
     @ObservationIgnored private var widgetTask: Task<Void, Never>?
+    /// Started from a backup or rebuilt from the books: this device's own copy in the sync folder may be newer.
+    @ObservationIgnored var recovered = false
     /// Saves happen one at a time, off the screen-drawing thread.
     @ObservationIgnored private let writer = DispatchQueue(label: "folio.library.save", qos: .utility)
 
@@ -45,8 +47,10 @@ final class Library {
             } else {
                 books = Self.recoverBooksFromDisk()
             }
+            recovered = true
         } else if let backup = Self.load(Store.libraryBackupURL) {
             apply(backup)
+            recovered = true
         }
     }
 
@@ -295,7 +299,9 @@ final class Library {
 
     /// Run any waiting saves now (going to the background).
     func flush() {
-        if saveTask != nil { saveTask?.cancel(); saveTask = nil; saveNow() }
+        // Always save on the way out (an earlier write may have failed, for example with a full disk).
+        saveTask?.cancel(); saveTask = nil
+        saveNow()
         if widgetTask != nil { widgetTask?.cancel(); widgetTask = nil; WidgetBridge.publish(library: self) }
         writer.sync {}
     }

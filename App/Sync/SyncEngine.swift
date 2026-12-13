@@ -41,19 +41,19 @@ final class SyncEngine {
     func start() {
         guard folderURL == nil else { return }
         guard let data = UserDefaults.standard.data(forKey: bookmarkKey) else {
-            Store.setBooksBackedUp(true)
+            Store.backUpAllBooks()
             return
         }
         var stale = false
         guard let url = try? URL(resolvingBookmarkData: data, bookmarkDataIsStale: &stale) else {
             status = "Can't find the sync folder. Choose it again in Settings."
+            Store.backUpAllBooks()
             return
         }
         _ = url.startAccessingSecurityScopedResource()
         if stale, let fresh = try? url.bookmarkData() { UserDefaults.standard.set(fresh, forKey: bookmarkKey) }
         folderURL = url
         folderName = url.lastPathComponent
-        Store.setBooksBackedUp(false)
         startTimer()
         Task { await syncNow() }
     }
@@ -70,7 +70,6 @@ final class SyncEngine {
         folderName = url.lastPathComponent
         lastPushed = nil
         seen = [:]
-        Store.setBooksBackedUp(false)
         startTimer()
         uploadBooks(Library.shared.books)
         await syncNow()
@@ -81,7 +80,7 @@ final class SyncEngine {
         folderURL = nil
         folderName = nil
         UserDefaults.standard.removeObject(forKey: bookmarkKey)
-        Store.setBooksBackedUp(true)
+        Store.backUpAllBooks()
         timer?.invalidate()
         status = ""
     }
@@ -152,10 +151,16 @@ final class SyncEngine {
             try? FileManager.default.createDirectory(at: books, withIntermediateDirectories: true)
             for (record, local) in items {
                 let target = books.appendingPathComponent(record.syncFileName)
-                guard FileManager.default.fileExists(atPath: local.path),
-                      !FileManager.default.fileExists(atPath: target.path),
-                      !FileManager.default.fileExists(atPath: books.appendingPathComponent(".\(record.syncFileName).icloud").path) else { continue }
-                Coordinated.copy(from: local, to: target)
+                guard FileManager.default.fileExists(atPath: local.path) else { continue }
+                let placeholder = FileManager.default.fileExists(atPath: books.appendingPathComponent(".\(record.syncFileName).icloud").path)
+                if !placeholder, !FileManager.default.fileExists(atPath: target.path) {
+                    _ = Coordinated.copy(from: local, to: target)
+                }
+                // Only once iCloud really has it does the book leave this phone's backups; until then it stays in,
+                // and the next sync tries the upload again.
+                let uploaded = placeholder || ((try? target.resourceValues(forKeys: [.ubiquitousItemIsUploadedKey]))?.ubiquitousItemIsUploaded ?? false)
+                let id = record.id
+                DispatchQueue.main.async { Store.setBookBackedUp(id, !uploaded) }
             }
         }
     }
@@ -175,10 +180,13 @@ final class SyncEngine {
         pulling = true
         defer { pulling = false }
         status = "Syncing…"
+        // Any book whose upload failed (or never happened) gets another go; finished ones are skipped.
+        uploadBooks(Library.shared.books.filter { Library.shared.isAvailable($0.id) })
 
         // 1. What the other devices know.
         let me = Self.deviceID
         let known = seen
+        let recovering = Library.shared.recovered
         let (files, dates): ([DeviceFile], [String: Date]) = await run {
             try? FileManager.default.createDirectory(at: devices, withIntermediateDirectories: true)
             try? FileManager.default.createDirectory(at: books, withIntermediateDirectories: true)
@@ -187,7 +195,8 @@ final class SyncEngine {
             var dates = known
             for name in names {
                 let real = Coordinated.realName(name)
-                guard real.hasSuffix(".json"), !real.hasPrefix(me) else { continue }
+                // Our own file is read only after a recovery (it may hold newer places than the backup we started from).
+                guard real.hasSuffix(".json"), !real.hasPrefix(me) || recovering else { continue }
                 let url = devices.appendingPathComponent(real)
                 // Ask iCloud for the latest copy, and only skip a file we've read whose local copy is current.
                 try? FileManager.default.startDownloadingUbiquitousItem(at: url)
@@ -204,7 +213,8 @@ final class SyncEngine {
         }
         seen = dates
         for f in files { Library.shared.merge(f.library) }
-        for f in files where !otherDevices.contains(f.deviceName) { otherDevices.append(f.deviceName) }
+        Library.shared.recovered = false
+        for f in files where f.deviceID != me && !otherDevices.contains(f.deviceName) { otherDevices.append(f.deviceName) }
 
         // 2. Fetch any books this device doesn't have yet.
         let missing = Library.shared.books.filter { !Library.shared.isAvailable($0.id) && !Library.shared.downloading.contains($0.id) }
@@ -284,11 +294,13 @@ enum Coordinated {
         return ok && error == nil
     }
 
-    static func copy(from local: URL, to target: URL) {
+    static func copy(from local: URL, to target: URL) -> Bool {
         var error: NSError?
+        var ok = false
         NSFileCoordinator().coordinate(writingItemAt: target, options: .forReplacing, error: &error) { u in
-            try? FileManager.default.copyItem(at: local, to: u)
+            ok = (try? FileManager.default.copyItem(at: local, to: u)) != nil
         }
+        return ok && error == nil
     }
 
     static func copyToTemp(_ url: URL) -> URL? {

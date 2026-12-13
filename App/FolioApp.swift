@@ -9,6 +9,7 @@ struct FolioApp: App {
 
     init() {
         _ = NetworkWatch.shared
+        _ = GemmaModel.shared // so the offline model lets go of memory on warnings and in the background
         AppModel.shared.launch()
     }
 

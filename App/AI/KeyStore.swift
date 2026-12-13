@@ -11,16 +11,19 @@ enum KeyStore {
 
     static var claudeKey: String? {
         if let own = read(service: service, group: group, synchronizable: true), !own.isEmpty { return own }
-        if useWineAppKey, let borrowed = read(service: "decant.claude", group: decantGroup, synchronizable: false), !borrowed.isEmpty {
-            save(borrowed)
-            return borrowed
-        }
         return nil
     }
 
     static var hasKey: Bool { claudeKey != nil }
 
-    /// Only borrow the wine app's key when you've said so in Settings.
+    /// Copy the wine app's key into Folio's own (once, when you tap the button in Settings).
+    static func borrowWineAppKey() {
+        guard let borrowed = read(service: "decant.claude", group: decantGroup, synchronizable: false), !borrowed.isEmpty else { return }
+        useWineAppKey = true
+        save(borrowed)
+    }
+
+    /// Whether the key in use was borrowed from the wine app (for the label in Settings).
     static var useWineAppKey: Bool {
         get { UserDefaults.standard.bool(forKey: "useWineAppKey") }
         set { UserDefaults.standard.set(newValue, forKey: "useWineAppKey") }

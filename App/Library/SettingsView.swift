@@ -80,7 +80,7 @@ struct SettingsView: View {
             } else {
                 if KeyStore.wineAppHasKey {
                     Button("Use the wine app's Claude key") {
-                        KeyStore.useWineAppKey = true
+                        KeyStore.borrowWineAppKey()
                         hasKey = KeyStore.hasKey
                         fromWineApp = KeyStore.keyCameFromWineApp
                     }
@@ -92,7 +92,10 @@ struct SettingsView: View {
             }
             LabeledContent("Offline", value: LocalModel.isAvailable ? LocalModel.name : "Not available")
             Toggle("Prepare chapter notes with Claude as I read", isOn: $prepareNotes)
-                .onChange(of: prepareNotes) { _, new in AssistantSettings.prepareNotes = new }
+                .onChange(of: prepareNotes) { _, new in
+                    AssistantSettings.prepareNotes = new
+                    if !new { AssistantNotes.shared.stopBackground() }
+                }
         } header: {
             Text("Book assistant")
         } footer: {

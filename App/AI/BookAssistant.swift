@@ -167,6 +167,12 @@ final class AssistantNotes {
         if let d = try? JSONEncoder().encode(f) { try? d.write(to: Store.notesURL(id)) }
     }
 
+    /// Stop preparing notes in the background (the setting was switched off).
+    func stopBackground() {
+        background?.cancel()
+        background = nil
+    }
+
     /// When you move on to a new chapter, quietly make notes on the ones you've finished.
     func noteProgress(bookID: String, chapter: Int) {
         defer { lastChapter[bookID] = chapter }
@@ -177,6 +183,7 @@ final class AssistantNotes {
         let finished = order.filter { $0 < chapter && note(bookID, $0) == nil }.suffix(40)
         guard !finished.isEmpty, background == nil else { return }
         background = Task { [weak self] in
+            // (stopBackground() cancels this when the setting is switched off)
             try? await self?.ensure(bookID: bookID, title: record.title, author: record.author, chapters: Array(finished), engine: engine) { _, _ in }
             self?.background = nil
         }
@@ -194,6 +201,7 @@ final class AssistantNotes {
             // A few at a time; small fast model, so a whole novel takes well under a minute.
             var index = 0
             while index < missing.count {
+                try Task.checkCancellation()
                 let batch = Array(missing[index..<min(missing.count, index + 5)])
                 index += batch.count
                 try await withThrowingTaskGroup(of: (Int, String).self) { group in

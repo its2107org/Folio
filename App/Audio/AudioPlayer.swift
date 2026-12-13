@@ -148,6 +148,8 @@ final class AudioPlayer {
                 // Headphones unplugged: iPhone pauses; make sure Folio agrees.
                 if reason == .oldDeviceUnavailable {
                     if AudioPlayer.shared.isPlaying { AudioPlayer.shared.pause() }
+                    // Headphones out during a call: don't start playing out loud when the call ends.
+                    AudioPlayer.shared.resumeAfterInterruption = false
                     AudioPlayer.shared.systemPausedAt = nil
                 }
             }

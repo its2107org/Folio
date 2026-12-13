@@ -13,14 +13,25 @@ enum Store {
         return url
     }()
 
-    /// Books stay out of iPhone backups only while they're also kept in a sync folder (they can be gigabytes);
-    /// without one, the backup is their only copy, so they go in.
-    static func setBooksBackedUp(_ backedUp: Bool) {
-        var books = booksDir
-        try? FileManager.default.createDirectory(at: books, withIntermediateDirectories: true)
+    /// A book leaves iPhone backups only once its file is safely in the sync folder (books can be gigabytes);
+    /// otherwise the backup may be its only other copy, so it stays in.
+    static func setBookBackedUp(_ id: String, _ backedUp: Bool) {
+        var dir = bookDir(id)
+        guard FileManager.default.fileExists(atPath: dir.path) else { return }
+        if (try? dir.resourceValues(forKeys: [.isExcludedFromBackupKey]))?.isExcludedFromBackup == !backedUp { return }
         var values = URLResourceValues()
         values.isExcludedFromBackup = !backedUp
+        try? dir.setResourceValues(values)
+    }
+
+    /// Every book back into backups (no sync folder any more).
+    static func backUpAllBooks() {
+        // The whole folder may have been left out by an earlier test version.
+        var books = booksDir
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = false
         try? books.setResourceValues(values)
+        for id in (try? FileManager.default.contentsOfDirectory(atPath: booksDir.path)) ?? [] { setBookBackedUp(id, true) }
     }
 
     static var libraryURL: URL { root.appendingPathComponent("library.json") }
