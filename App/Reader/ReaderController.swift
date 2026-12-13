@@ -792,6 +792,13 @@ final class ReaderController: UIViewController {
 
     func paneWillEndDragging(_ pane: ChapterPane, velocity: CGFloat) {
         guard pane === current, !transitioning else { return }
+        // Safety net: if the scroll view never reports that it stopped, still show where it landed.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self, weak pane] in
+            guard let self, let pane, pane === self.current, !pane.view.scrollView.isDragging,
+                  !pane.view.scrollView.isDecelerating, pane.currentScreen != self.model.screen || pane.chapter != self.model.chapter else { return }
+            self.log("late settle \(pane.currentScreen)")
+            self.settled()
+        }
         let sv = pane.view.scrollView
         let maxX = pane.maxOffset
         if sv.contentOffset.x > maxX + 24 || (sv.contentOffset.x >= maxX - 1 && velocity > 0.35 && pane.currentScreen >= pane.screens - 1) {
@@ -859,6 +866,8 @@ final class ReaderController: UIViewController {
             let screen = pane.currentScreen
             Task { @MainActor in
                 let anchor = await pane.js("return window.folio.currentAnchor();") as? String
+                // The page may have moved again while we asked (a quick second swipe): never record a stale page.
+                guard pane === self.current, pane.currentScreen == screen else { return }
                 self.model.pageSettled(chapter: pane.chapter, screen: screen, screens: pane.screens, anchor: anchor)
                 self.updateLabels()
             }
