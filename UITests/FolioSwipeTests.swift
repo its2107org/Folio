@@ -31,9 +31,13 @@ final class FolioSwipeTests: XCTestCase {
         return d.exists ? d.label : "no readout"
     }
 
-    private func settle() {
+    private func settle(from before: Int? = nil) {
         // Let the page finish sliding (the number updates when it lands), then wait until it stops changing.
         Thread.sleep(forTimeInterval: 0.7)
+        // On a slow test machine the slide can take longer: give an expected change up to 3 more seconds.
+        if let before {
+            for _ in 0..<10 where page()?.0 == before { Thread.sleep(forTimeInterval: 0.3) }
+        }
         var last = page()?.0
         for _ in 0..<12 {
             Thread.sleep(forTimeInterval: 0.35)
@@ -73,7 +77,7 @@ final class FolioSwipeTests: XCTestCase {
         // Quick swipes forward.
         for i in 1...6 {
             app.swipeLeft()
-            settle()
+            settle(from: p)
             var now = page()?.0 ?? -1
             if i == 1, now == p, !debug.contains("touch on") {
                 // The simulator sometimes drops the very first synthetic touch before it reaches the app
@@ -91,7 +95,7 @@ final class FolioSwipeTests: XCTestCase {
         // Quick swipes back.
         for i in 1...3 {
             app.swipeRight()
-            settle()
+            settle(from: p)
             let now = page()?.0 ?? -1
             XCTAssertEqual(now, p - step, "Swipe \(i) back went from page \(p) to \(now); \(debug)")
             p = now
@@ -121,7 +125,7 @@ final class FolioSwipeTests: XCTestCase {
         var crossed = false
         for _ in 0..<400 {
             app.swipeLeft()
-            settle()
+            settle(from: p)
             let now = page()?.0 ?? -1
             if now != p + step {
                 XCTFail("Swipe went from page \(p) to \(now) (chapter \(app.staticTexts["folio.chapter"].label)); \(debug)")
