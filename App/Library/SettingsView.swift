@@ -67,7 +67,11 @@ struct SettingsView: View {
             Picker("Use", selection: $choice) {
                 ForEach(AssistantChoice.allCases) { Text($0.label).tag($0) }
             }
-            .onChange(of: choice) { _, new in AssistantSettings.choice = new }
+            .onChange(of: choice) { _, new in
+                AssistantSettings.choice = new
+                // A background notes run that started under the old choice stops; the next one follows the new one.
+                AssistantNotes.shared.stopBackground()
+            }
 
             if hasKey {
                 LabeledContent("Claude key", value: fromWineApp ? "From the wine app" : "Saved")

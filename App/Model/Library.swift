@@ -182,14 +182,16 @@ final class Library {
     }
 
     func delete(_ id: String) {
-        if let record = book(id) { SyncEngine.shared.bookDeleted(record) }
+        let record = book(id)
         books.removeAll { $0.id == id }
         states[id] = nil
         removed[id] = .now
         publications[id] = nil
         try? FileManager.default.removeItem(at: Store.bookDir(id))
-        scheduleSave()
+        scheduleSave(sync: false)
         Spotlight.remove(id)
+        // Tells the other devices first, then removes the shared file.
+        if let record { SyncEngine.shared.bookDeleted(record) }
     }
 
     func markOpened(_ id: String) {
@@ -219,7 +221,8 @@ final class Library {
         for (id, date) in other.removed where (removed[id] ?? .distantPast) < date {
             if let b = book(id), b.addedAt > date { continue } // re-added since
             removed[id] = date
-            if books.contains(where: { $0.id == id }) {
+            if let gone = book(id) {
+                SyncEngine.shared.removeShared(gone)
                 books.removeAll { $0.id == id }
                 states[id] = nil
                 try? FileManager.default.removeItem(at: Store.bookDir(id))
@@ -272,6 +275,13 @@ final class Library {
             self.saveTask = nil
             self.saveNow(sync: sync)
         }
+    }
+
+    /// Save, and wait until it's really on disk.
+    func saveAndWait() async {
+        saveTask?.cancel(); saveTask = nil
+        saveNow(sync: false)
+        await withCheckedContinuation { cont in writer.async { cont.resume() } }
     }
 
     func saveNow(sync: Bool = true) {
