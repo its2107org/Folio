@@ -794,6 +794,10 @@ final class ReaderController: UIViewController {
         guard pane === current, !transitioning else { return }
         // Safety net: if the scroll view never reports that it stopped, still show where it landed.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self, weak pane] in
+            if let self, let pane {
+                let sv = pane.view.scrollView
+                self.log(String(format: "0.9s off %.0f dec %d model %d", sv.contentOffset.x, sv.isDecelerating ? 1 : 0, self.model.screen))
+            }
             guard let self, let pane, pane === self.current, !pane.view.scrollView.isDragging,
                   !pane.view.scrollView.isDecelerating, pane.currentScreen != self.model.screen || pane.chapter != self.model.chapter else { return }
             self.log("late settle \(pane.currentScreen)")
@@ -855,6 +859,7 @@ final class ReaderController: UIViewController {
 
     func paneSettled(_ pane: ChapterPane) {
         guard pane === current else { return }
+        log(String(format: "stopped off %.0f", pane.view.scrollView.contentOffset.x))
         settled()
     }
 
