@@ -255,7 +255,9 @@ final class SyncEngine {
                 // A copy made after the deletion belongs to a re-add that hasn't reached this device yet (copies are
                 // stamped with the time they were made). A day on, nothing re-added it, so it goes whatever its date.
                 let older = date.map { $0 < deletedAt.addingTimeInterval(-60) } ?? false
-                if older || age > 86_400 {
+                // A day on: judged by the copy's own age, so a re-add days after the deletion is still kept.
+                let fileOld = date.map { Date().timeIntervalSince($0) > 86_400 } ?? (age > 86_400)
+                if older || fileOld {
                     Coordinated.delete(books.appendingPathComponent(name))
                     if entry != name { try? FileManager.default.removeItem(at: onDisk) }
                 }
@@ -304,7 +306,7 @@ final class SyncEngine {
                 var fresh = url
                 fresh.removeAllCachedResourceValues()
                 let now = try? fresh.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey])
-                let latest = now?.isUbiquitousItem != true || now?.ubiquitousItemDownloadingStatus == .current
+                let latest = now.map { $0.isUbiquitousItem != true || $0.ubiquitousItemDownloadingStatus == .current } ?? false
                 if let f = try? JSONDecoder.folio.decode(DeviceFile.self, from: data) {
                     // Our own file counts as checked only once it's the latest copy (an older one could miss places,
                     // or carry old deletions), so an older copy isn't used at all.
@@ -396,12 +398,14 @@ final class SyncEngine {
         // Now that deletions from other devices are in and this device's file says which books it has,
         // give any book whose upload failed (or never happened) another go; finished ones are skipped.
         uploadBooks(Library.shared.books.filter { Library.shared.isAvailable($0.id) })
+        // Switched off meanwhile: nothing to report.
+        guard isOn else { return }
         if Library.shared.recovered {
             status = "Still checking this device's synced copy…"
         } else if pushed {
             lastSynced = .now
             status = ""
-        } else if isOn {
+        } else {
             status = "Couldn't update the sync folder. Trying again shortly."
         }
     }
@@ -495,10 +499,19 @@ enum Coordinated {
             let real = realName(name)
             guard real.hasPrefix(".partial-") else { continue }
             let url = folder.appendingPathComponent(real)
-            if real.hasPrefix(".partial-\(me)-") { delete(url); continue }
-            guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey]),
+            let onDisk = folder.appendingPathComponent(name)
+            if real.hasPrefix(".partial-\(me)-") {
+                delete(url)
+                if name != real { try? FileManager.default.removeItem(at: onDisk) }
+                continue
+            }
+            // The entry as it is on disk (an iCloud stub when it isn't downloaded here).
+            guard let values = try? onDisk.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey]),
                   values.isRegularFile == true, let date = values.contentModificationDate else { continue }
-            if date < Date().addingTimeInterval(-86_400) { delete(url) }
+            if date < Date().addingTimeInterval(-86_400) {
+                delete(url)
+                if name != real { try? FileManager.default.removeItem(at: onDisk) }
+            }
         }
     }
 
