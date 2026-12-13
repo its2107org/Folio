@@ -24,6 +24,15 @@ enum Store {
         try? dir.setResourceValues(values)
     }
 
+    /// Undo an earlier test version that left the whole Books folder out of backups.
+    static func includeBooksFolder() {
+        var books = booksDir
+        guard (try? books.resourceValues(forKeys: [.isExcludedFromBackupKey]))?.isExcludedFromBackup == true else { return }
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = false
+        try? books.setResourceValues(values)
+    }
+
     /// Every book back into backups (no sync folder any more).
     static func backUpAllBooks() {
         // The whole folder may have been left out by an earlier test version.

@@ -250,6 +250,7 @@ actor GemmaRunner {
     }
 
     func unload() {
+        guard container != nil || loading != nil else { return }
         container = nil
         loading?.cancel()
         loading = nil

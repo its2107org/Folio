@@ -31,7 +31,10 @@ final class Library {
 
     @ObservationIgnored private var widgetTask: Task<Void, Never>?
     /// Started from a backup or rebuilt from the books: this device's own copy in the sync folder may be newer.
-    @ObservationIgnored var recovered = false
+    @ObservationIgnored var recovered: Bool {
+        get { UserDefaults.standard.bool(forKey: "libraryRecovered") }
+        set { UserDefaults.standard.set(newValue, forKey: "libraryRecovered") }
+    }
     /// Saves happen one at a time, off the screen-drawing thread.
     @ObservationIgnored private let writer = DispatchQueue(label: "folio.library.save", qos: .utility)
 

@@ -167,10 +167,13 @@ final class AssistantNotes {
         if let d = try? JSONEncoder().encode(f) { try? d.write(to: Store.notesURL(id)) }
     }
 
+    private var backgroundID = 0
+
     /// Stop preparing notes in the background (the setting was switched off).
     func stopBackground() {
         background?.cancel()
         background = nil
+        backgroundID += 1
     }
 
     /// When you move on to a new chapter, quietly make notes on the ones you've finished.
@@ -182,15 +185,17 @@ final class AssistantNotes {
         let order = pub.spine.indices.filter { pub.spine[$0].linear }
         let finished = order.filter { $0 < chapter && note(bookID, $0) == nil }.suffix(40)
         guard !finished.isEmpty, background == nil else { return }
+        backgroundID += 1
+        let id = backgroundID
         background = Task { [weak self] in
             // (stopBackground() cancels this when the setting is switched off)
-            try? await self?.ensure(bookID: bookID, title: record.title, author: record.author, chapters: Array(finished), engine: engine) { _, _ in }
-            self?.background = nil
+            try? await self?.ensure(bookID: bookID, title: record.title, author: record.author, chapters: Array(finished), engine: engine, background: true) { _, _ in }
+            if self?.backgroundID == id { self?.background = nil }
         }
     }
 
     /// Makes sure every listed chapter has notes, reporting progress as it goes.
-    func ensure(bookID: String, title: String, author: String, chapters: [Int], engine: AssistantEngine,
+    func ensure(bookID: String, title: String, author: String, chapters: [Int], engine: AssistantEngine, background: Bool = false,
                 progress: @escaping (Int, Int) -> Void) async throws {
         let missing = chapters.filter { note(bookID, $0) == nil }
         guard !missing.isEmpty else { return }
@@ -202,6 +207,8 @@ final class AssistantNotes {
             var index = 0
             while index < missing.count {
                 try Task.checkCancellation()
+                // In the background, stop if notes were switched off or Claude is no longer the choice.
+                if background, !AssistantSettings.prepareNotes || (try? AssistantEngine.current()) != .claude { return }
                 let batch = Array(missing[index..<min(missing.count, index + 5)])
                 index += batch.count
                 try await withThrowingTaskGroup(of: (Int, String).self) { group in

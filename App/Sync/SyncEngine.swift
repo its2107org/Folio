@@ -54,6 +54,7 @@ final class SyncEngine {
         if stale, let fresh = try? url.bookmarkData() { UserDefaults.standard.set(fresh, forKey: bookmarkKey) }
         folderURL = url
         folderName = url.lastPathComponent
+        Store.includeBooksFolder()
         startTimer()
         Task { await syncNow() }
     }
@@ -70,8 +71,8 @@ final class SyncEngine {
         folderName = url.lastPathComponent
         lastPushed = nil
         seen = [:]
+        Store.includeBooksFolder()
         startTimer()
-        uploadBooks(Library.shared.books)
         await syncNow()
     }
 
@@ -128,7 +129,8 @@ final class SyncEngine {
     }
 
     private func pushOnce() async {
-        guard let devices = devicesFolder else { return }
+        // Don't overwrite this device's own synced copy until we've read it back after a recovery.
+        guard let devices = devicesFolder, !Library.shared.recovered else { return }
         let snapshot = Library.shared.snapshot
         guard let content = try? JSONEncoder.folio.encode(snapshot) else { return }
         let url = devices.appendingPathComponent("\(Self.deviceID).json")
@@ -160,7 +162,11 @@ final class SyncEngine {
                 // and the next sync tries the upload again.
                 let uploaded = placeholder || ((try? target.resourceValues(forKeys: [.ubiquitousItemIsUploadedKey]))?.ubiquitousItemIsUploaded ?? false)
                 let id = record.id
-                DispatchQueue.main.async { Store.setBookBackedUp(id, !uploaded) }
+                DispatchQueue.main.async {
+                    // Sync switched off meanwhile: books stay in backups.
+                    guard SyncEngine.shared.isOn else { return }
+                    Store.setBookBackedUp(id, !uploaded)
+                }
             }
         }
     }
@@ -180,19 +186,19 @@ final class SyncEngine {
         pulling = true
         defer { pulling = false }
         status = "Syncing…"
-        // Any book whose upload failed (or never happened) gets another go; finished ones are skipped.
-        uploadBooks(Library.shared.books.filter { Library.shared.isAvailable($0.id) })
 
         // 1. What the other devices know.
         let me = Self.deviceID
         let known = seen
         let recovering = Library.shared.recovered
-        let (files, dates): ([DeviceFile], [String: Date]) = await run {
+        let (files, dates, ownChecked): ([DeviceFile], [String: Date], Bool) = await run {
             try? FileManager.default.createDirectory(at: devices, withIntermediateDirectories: true)
             try? FileManager.default.createDirectory(at: books, withIntermediateDirectories: true)
             let names = (try? FileManager.default.contentsOfDirectory(atPath: devices.path)) ?? []
             var out: [DeviceFile] = []
             var dates = known
+            // After a recovery, have we read our own file (or found there isn't one)?
+            var ownChecked = !names.map(Coordinated.realName).contains("\(me).json")
             for name in names {
                 let real = Coordinated.realName(name)
                 // Our own file is read only after a recovery (it may hold newer places than the backup we started from).
@@ -205,15 +211,19 @@ final class SyncEngine {
                 let current = values?.ubiquitousItemDownloadingStatus.map { $0 == .current } ?? true
                 if current, let changed, known[real] == changed { continue }
                 if let data = Coordinated.read(url), let f = try? JSONDecoder.folio.decode(DeviceFile.self, from: data) {
+                    if real.hasPrefix(me) { ownChecked = true }
                     out.append(f)
                     if let changed { dates[real] = changed }
                 }
             }
-            return (out, dates)
+            return (out, dates, ownChecked)
         }
         seen = dates
         for f in files { Library.shared.merge(f.library) }
-        Library.shared.recovered = false
+        if recovering && ownChecked { Library.shared.recovered = false }
+        // Now that deletions from other devices are in, give any book whose upload failed (or never happened)
+        // another go; finished ones are skipped.
+        uploadBooks(Library.shared.books.filter { Library.shared.isAvailable($0.id) })
         for f in files where f.deviceID != me && !otherDevices.contains(f.deviceName) { otherDevices.append(f.deviceName) }
 
         // 2. Fetch any books this device doesn't have yet.
