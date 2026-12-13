@@ -105,7 +105,7 @@ final class SyncEngine {
 
     // MARK: - Paths
 
-    private var booksFolder: URL? { folderURL?.appendingPathComponent("Books", isDirectory: true) }
+    fileprivate var booksFolder: URL? { folderURL?.appendingPathComponent("Books", isDirectory: true) }
     private var devicesFolder: URL? { folderURL?.appendingPathComponent("Devices", isDirectory: true) }
 
     // MARK: - Sending
@@ -191,12 +191,19 @@ final class SyncEngine {
                 }
                 // Only once iCloud really has the whole file does the book leave this phone's backups; until then
                 // (or when we can't tell) it stays in, and the next sync tries again.
+                // A re-add that found its old copy still there: mark it as new, so another device that hasn't heard
+                // of the re-add yet doesn't clear it out as deleted.
+                if complete == true, !placeholder,
+                   let date = (try? target.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
+                   date < record.addedAt {
+                    Coordinated.touch(target)
+                }
                 let uploaded = complete == true
                     && (try? target.resourceValues(forKeys: [.ubiquitousItemIsUploadedKey]))?.ubiquitousItemIsUploaded == true
                 let id = record.id
                 DispatchQueue.main.async {
-                    // Sync switched off meanwhile: books stay in backups.
-                    guard SyncEngine.shared.isOn else { return }
+                    // Sync switched off (or to another folder) meanwhile: books stay in backups.
+                    guard SyncEngine.shared.booksFolder == books else { return }
                     Store.setBookBackedUp(id, !uploaded)
                 }
             }
@@ -234,14 +241,24 @@ final class SyncEngine {
         guard !removed.isEmpty else { return }
         await run {
             let names = (try? FileManager.default.contentsOfDirectory(atPath: books.path)) ?? []
-            for name in names.map(Coordinated.realName) where !name.hasPrefix(".") {
+            for entry in names {
+                let name = Coordinated.realName(entry)
+                guard !name.hasPrefix(".") else { continue }
                 let id = (name as NSString).deletingPathExtension
                 guard let deletedAt = removed[id] else { continue }
-                let url = books.appendingPathComponent(name)
-                // A copy written after the deletion belongs to a re-add that hasn't reached this device yet.
-                // (Copies are stamped with the time they were made. No readable date: leave it.)
-                guard let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate else { continue }
-                if date < deletedAt { Coordinated.delete(url) }
+                let age = Date().timeIntervalSince(deletedAt)
+                // Give a re-add on another device a few minutes to reach this one before judging.
+                guard age > 300 else { continue }
+                // The entry as it is on disk (an iCloud stub when the book isn't downloaded here).
+                let onDisk = books.appendingPathComponent(entry)
+                let date = (try? onDisk.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+                // A copy made after the deletion belongs to a re-add that hasn't reached this device yet (copies are
+                // stamped with the time they were made). A day on, nothing re-added it, so it goes whatever its date.
+                let older = date.map { $0 < deletedAt.addingTimeInterval(-60) } ?? false
+                if older || age > 86_400 {
+                    Coordinated.delete(books.appendingPathComponent(name))
+                    if entry != name { try? FileManager.default.removeItem(at: onDisk) }
+                }
             }
         }
     }
@@ -283,12 +300,16 @@ final class SyncEngine {
                 if current, let changed, known[real] == changed { continue }
                 guard let data = Coordinated.read(url) else { continue }
                 let own = real.hasPrefix(me)
-                // Is what we read iCloud's latest copy?
-                let latest = (try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]))?.ubiquitousItemDownloadingStatus == .current
+                // Is what we read the latest copy? (A folder outside iCloud Drive always has the latest.)
+                var fresh = url
+                fresh.removeAllCachedResourceValues()
+                let now = try? fresh.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey])
+                let latest = now?.isUbiquitousItem != true || now?.ubiquitousItemDownloadingStatus == .current
                 if let f = try? JSONDecoder.folio.decode(DeviceFile.self, from: data) {
-                    // Our own file counts as checked only once it's the latest copy (an older one could miss places).
+                    // Our own file counts as checked only once it's the latest copy (an older one could miss places,
+                    // or carry old deletions), so an older copy isn't used at all.
                     if own, latest { ownChecked = true }
-                    out.append(f)
+                    if !own || latest { out.append(f) }
                     // Our own file is never marked as seen, so it's read again until the recovery is done.
                     if let changed, !own { dates[real] = changed }
                 } else if own, latest {
@@ -307,7 +328,7 @@ final class SyncEngine {
                     Library.shared.recovered = false
                     ownFileFailures = 0
                 } else {
-                    status = "Couldn't save your library. Your iPhone's storage may be full."
+                    status = "Couldn't save your library. This device's storage may be full."
                     return
                 }
             } else if ownBroken {
@@ -322,10 +343,12 @@ final class SyncEngine {
                         Coordinated.move(own, to: aside)
                         return !FileManager.default.fileExists(atPath: own.path)
                     }
+                    if moved {
+                        notice = "This device's synced copy was damaged, so it was set aside. Your library here is kept and synced again."
+                    }
                     if moved, await Library.shared.saveAndWait() {
                         Library.shared.recovered = false
                         ownFileFailures = 0
-                        notice = "This device's synced copy was damaged, so it was set aside. Your library here is kept and synced again."
                     } else {
                         status = "Can't read this device's synced copy. Syncing is paused."
                         return
@@ -378,7 +401,7 @@ final class SyncEngine {
         } else if pushed {
             lastSynced = .now
             status = ""
-        } else {
+        } else if isOn {
             status = "Couldn't update the sync folder. Trying again shortly."
         }
     }
@@ -441,6 +464,8 @@ enum Coordinated {
         NSFileCoordinator().coordinate(writingItemAt: partial, options: .forReplacing, error: &error) { u in
             try? FileManager.default.removeItem(at: u)
             copied = (try? FileManager.default.copyItem(at: local, to: u)) != nil
+            // A copy keeps the original's date; stamp it with now, so other devices can tell it's newer than a deletion.
+            if copied { try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: u.path) }
         }
         guard copied, error == nil else { delete(partial); return false }
         var ok = false
@@ -452,13 +477,14 @@ enum Coordinated {
             }
         }
         if !ok { delete(partial) }
-        // A copy keeps the original's date; stamp it with now, so other devices can tell it's newer than a deletion.
-        if ok { touch(target) }
         return ok && error == nil
     }
 
     static func touch(_ url: URL) {
-        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
+        var error: NSError?
+        NSFileCoordinator().coordinate(writingItemAt: url, options: .contentIndependentMetadataOnly, error: &error) { u in
+            try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: u.path)
+        }
     }
 
     /// Half-made copies left behind when Folio was closed mid-copy. This device's own go at once (uploads run one
