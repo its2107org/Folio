@@ -31,6 +31,21 @@ final class FolioSwipeTests: XCTestCase {
         return d.exists ? d.label : "no readout"
     }
 
+    /// True when the app's own record of the last drag shows it was too slow and short to turn a page.
+    private func lastDragWasWeak() -> Bool {
+        let parts = debug.components(separatedBy: " | ").filter { $0.hasPrefix("start ") }
+        guard let last = parts.last else { return false }
+        let f = last.split(separator: " ")
+        func value(_ key: String) -> Double? {
+            guard let i = f.firstIndex(of: Substring(key)), i + 1 < f.count else { return nil }
+            return Double(f[i + 1])
+        }
+        guard let start = value("start"), let off = value("off"), let v = value("v"), let target = value("target") else { return false }
+        let width = app.windows.firstMatch.frame.width
+        let moved = abs(off - start * width)
+        return abs(v) < 0.2 && moved < width / 3 && abs(target - start * width) < 1
+    }
+
     private func settle(from before: Int? = nil) {
         // Let the page finish sliding (the number updates when it lands), then wait until it stops changing.
         Thread.sleep(forTimeInterval: 0.7)
@@ -126,7 +141,15 @@ final class FolioSwipeTests: XCTestCase {
         for _ in 0..<400 {
             app.swipeLeft()
             settle(from: p)
-            let now = page()?.0 ?? -1
+            var now = page()?.0 ?? -1
+            if now == p, lastDragWasWeak() {
+                // The simulator delivered a feeble drag (almost no speed or distance), and the page rightly
+                // sprang back. That's the test machine, not Folio; swipe again.
+                print("NOTE: weak synthetic swipe (\(debug)); retrying")
+                app.swipeLeft()
+                settle(from: p)
+                now = page()?.0 ?? -1
+            }
             if now != p + step {
                 XCTFail("Swipe went from page \(p) to \(now) (chapter \(app.staticTexts["folio.chapter"].label)); \(debug)")
                 shot("swipe-fail")
