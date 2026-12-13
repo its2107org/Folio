@@ -147,8 +147,10 @@ enum Claude {
                     }
                 }
             } catch let e as AssistantError { throw e } catch {
+                if Task.isCancelled { throw CancellationError() }
                 if text.isEmpty { try mapNetwork(error, attempt: attempt); continue }
             }
+            if Task.isCancelled { throw CancellationError() }
             let final = text
             await update(final)
             return final
@@ -159,6 +161,7 @@ enum Claude {
     private static func mapNetwork(_ error: Error, attempt: Int) throws {
         guard let e = error as? URLError else { throw AssistantError.other(error.localizedDescription) }
         switch e.code {
+        case .cancelled: throw CancellationError()
         case .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff, .cannotFindHost, .dnsLookupFailed, .appTransportSecurityRequiresSecureConnection: throw AssistantError.offline
         case .networkConnectionLost, .timedOut, .cannotConnectToHost, .secureConnectionFailed, .serverCertificateUntrusted:
             // With the built-in model to fall back on, don't keep a reader waiting on a bad connection.

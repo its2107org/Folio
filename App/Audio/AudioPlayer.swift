@@ -147,6 +147,7 @@ final class AudioPlayer {
             MainActor.assumeIsolated {
                 // Headphones unplugged: iPhone pauses; make sure Folio agrees.
                 if reason == .oldDeviceUnavailable, AudioPlayer.shared.isPlaying { AudioPlayer.shared.pause() }
+                AudioPlayer.shared.systemPausedAt = nil
             }
         })
     }
@@ -160,7 +161,10 @@ final class AudioPlayer {
             time = synced
             player.seek(to: CMTime(seconds: synced, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
             if sleepAtChapterEnd { armChapterSleep() }
+            // Don't let the first tick (which may still report the old spot) save it.
+            lastSave = Date()
         }
+        systemPausedAt = nil
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, policy: .longFormAudio)
         try? AVAudioSession.sharedInstance().setActive(true)
         player.playImmediately(atRate: Float(rate))
@@ -173,6 +177,7 @@ final class AudioPlayer {
         player?.pause()
         if isPlaying { dirty = true }
         resumeAfterInterruption = false
+        systemPausedAt = nil
         isPlaying = false
         save()
         updateNowPlaying()

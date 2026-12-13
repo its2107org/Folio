@@ -174,7 +174,7 @@ final class AssistantNotes {
               let engine = try? AssistantEngine.current(), engine == .claude,
               let record = Library.shared.book(bookID), let pub = Library.shared.publication(bookID) else { return }
         let order = pub.spine.indices.filter { pub.spine[$0].linear }
-        let finished = order.filter { $0 < chapter && note(bookID, $0) == nil }.suffix(engine == .claude ? 40 : 3)
+        let finished = order.filter { $0 < chapter && note(bookID, $0) == nil }.suffix(40)
         guard !finished.isEmpty, background == nil else { return }
         background = Task { [weak self] in
             try? await self?.ensure(bookID: bookID, title: record.title, author: record.author, chapters: Array(finished), engine: engine) { _, _ in }
@@ -413,6 +413,8 @@ final class AskSession {
     func cancel() { task?.cancel() }
 
     private var runID = 0
+    /// Capitalised only because they start the question.
+    static let commonOpeners: Set<String> = ["but", "our", "and", "so", "then", "also", "please", "now", "ok", "okay", "hi", "hey", "if", "remind", "explain", "describe", "summarise", "summarize", "list"]
 
     func run(_ context: AskContext, point: ReadingPoint) {
         task?.cancel()
@@ -436,6 +438,7 @@ final class AskSession {
                 }
             } catch is CancellationError {
             } catch {
+                guard id == runID, !Task.isCancelled else { return }
                 // Our own errors are written for people; anything else (system errors) gets a plain message.
                 self.error = (error as? AssistantError)?.errorDescription
                     ?? ((error as? URLError)?.code == .notConnectedToInternet ? AssistantError.offline.errorDescription : nil)
@@ -454,7 +457,11 @@ final class AskSession {
         }
     }
 
-    private func show(_ s: String) { text = s }
+    /// Only the current answer may write (an answer being replaced can still deliver a last piece).
+    private func show(_ s: String) {
+        guard !Task.isCancelled else { return }
+        text = s
+    }
 
     /// Strips headings the model adds by itself, so our own headings are the only ones.
     static func plain(_ s: String, keepList: Bool = false) -> String {
@@ -586,7 +593,8 @@ final class AskSession {
         mentionCount = all.count
         // In the chapter you're in, only matches before your page (the search itself reads the whole chapter).
         let seenHere = Mentions.count(of: term, in: point.currentChapterSoFar)
-        mentionHits = BookSearch.search(bookID: point.bookID, publication: point.publication, query: term, upTo: point.chapter, limit: 200)
+        mentionHits = BookSearch.search(bookID: point.bookID, publication: point.publication, query: term, upTo: point.chapter,
+                                        from: point.isCollection ? point.chapter : nil, limit: 200)
             .filter { ($0.chapter < point.chapter && !point.isCollection) || ($0.chapter == point.chapter && $0.occurrence < seenHere) }
         status = all.isEmpty ? "Thinking…" : "Reading \(all.count) mention\(all.count == 1 ? "" : "s")…"
         let system = """
@@ -637,7 +645,7 @@ final class AskSession {
         var words: [String] = []
         for w in raw {
             let lower = w.lowercased()
-            let isName = w.first?.isUppercase == true && w.count >= 2
+            let isName = w.first?.isUppercase == true && w.count >= 2 && (w != raw.first || !Self.commonOpeners.contains(lower))
             guard !stop.contains(lower), isName || lower.count > 3, !words.contains(where: { $0.lowercased() == lower }) else { continue }
             words.append(w)
         }

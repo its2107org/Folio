@@ -26,7 +26,7 @@ final class Paginator {
 
     func cancel() {
         cancelled = true
-        pane?.release()
+        pane?.dismissWaiters()
         pane?.view.stopLoading()
         pane?.view.removeFromSuperview()
         pane = nil

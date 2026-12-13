@@ -213,7 +213,11 @@ actor GemmaRunner {
 
     func load() async throws -> ModelContainer {
         if let container { return container }
-        if let loading { return try await loading.value }
+        if let existing = loading {
+            let c = try await existing.value
+            guard loading == existing || container != nil else { throw GemmaError.lowMemory }
+            return c
+        }
         let task = Task { try await Self.loadContainer() }
         loading = task
         do {
@@ -221,7 +225,8 @@ actor GemmaRunner {
             // Only keep it if nobody let the model go while it was loading (memory warning, background).
             guard loading == task else {
                 MLX.Memory.clearCache()
-                throw CancellationError()
+                // Let Apple's model answer instead (the usual reason is a memory warning).
+                throw GemmaError.lowMemory
             }
             container = c
             loading = nil

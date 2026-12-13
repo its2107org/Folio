@@ -39,7 +39,11 @@ final class SyncEngine {
     // MARK: - Setting up
 
     func start() {
-        guard folderURL == nil, let data = UserDefaults.standard.data(forKey: bookmarkKey) else { return }
+        guard folderURL == nil else { return }
+        guard let data = UserDefaults.standard.data(forKey: bookmarkKey) else {
+            Store.setBooksBackedUp(true)
+            return
+        }
         var stale = false
         guard let url = try? URL(resolvingBookmarkData: data, bookmarkDataIsStale: &stale) else {
             status = "Can't find the sync folder. Choose it again in Settings."

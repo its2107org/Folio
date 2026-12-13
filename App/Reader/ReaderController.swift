@@ -125,7 +125,7 @@ final class ChapterPane: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
     }
 
     /// Lets anyone still waiting for this pane go (it's being thrown away).
-    func release() { finishFailed() }
+    func dismissWaiters() { finishFailed() }
 
     private func finishFailed() {
         isReady = true

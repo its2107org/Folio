@@ -113,12 +113,13 @@ struct SearchHit: Identifiable {
 
 /// Finds words anywhere in the book, instantly (the text is already on the device).
 enum BookSearch {
-    static func search(bookID: String, publication: Publication, query: String, upTo limitChapter: Int? = nil, limit: Int = 400) -> [SearchHit] {
+    static func search(bookID: String, publication: Publication, query: String, upTo limitChapter: Int? = nil, from firstChapter: Int? = nil, limit: Int = 400) -> [SearchHit] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard q.count >= 2 else { return [] }
         var hits: [SearchHit] = []
         for c in publication.spine.indices {
             if let limitChapter, c > limitChapter { break }
+            if let firstChapter, c < firstChapter { continue }
             let text = Store.chapterText(bookID, c)
             var n = 0
             var range = text.startIndex..<text.endIndex
