@@ -28,3 +28,33 @@ jobs:
           git add .github/last-active
           git diff --cached --quiet || git commit -m "Keep the monthly rebuild switched on"
           git push origin HEAD:main
+
+  # The monthly rebuild can fail for reasons that pass (GitHub short of Macs, Apple's servers down), so this
+  # starts it again on the 3rd and the 17th. If there's still no new build by the 17th, it opens an issue,
+  # which GitHub emails to the owner. TestFlight copies last 90 days, so that leaves weeks to spare.
+  check-rebuild:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Try again if this month's rebuild failed, and say so if it keeps failing
+        run: |
+          title="The monthly rebuild isn't working"
+          last=$(gh api "repos/$GH_REPO/actions/workflows/build.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].created_at // empty')
+          open=$(gh issue list --state open --author "app/github-actions" --limit 100 --json number,title --jq "[.[] | select(.title == \"$title\")][0].number // empty")
+          age=999
+          if [ -n "$last" ]; then age=$(( ($(date +%s) - $(date -d "$last" +%s)) / 86400 )); fi
+          echo "Last good build: ${last:-none} ($age days ago)"
+          if [ "$age" -le 20 ]; then
+            if [ -n "$open" ]; then gh issue close "$open" --comment "Fixed: a new build went out on ${last%T*}."; fi
+            exit 0
+          fi
+          gh workflow run build.yml --ref main
+          if [ "$(date -u +%-d)" -lt 17 ] || [ -n "$open" ]; then exit 0; fi
+          ends="soon"
+          if [ -n "$last" ]; then ends="on $(date -u -d "$last + 90 days" '+%-d %B %Y')"; fi
+          gh issue create --title "$title" --body "@its2107 This app hasn't had a new TestFlight build since ${last%T*}, and the last one stops opening $ends. It has been tried again automatically and is still failing. Ask Claude to look at it."
