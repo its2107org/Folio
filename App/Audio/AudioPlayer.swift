@@ -171,7 +171,9 @@ final class AudioPlayer {
         // Back after a pause: a few seconds again, to pick up the thread.
         if !isPlaying, let id = bookID, let last = Library.shared.state(id).lastReadAt {
             let back = Self.rewind(afterPause: Date().timeIntervalSince(last))
-            let to = max(time - back, manifest?.chapters[safe: chapterIndex]?.start ?? 0, 0)
+            // The chapter really being heard: just before the next one starts still counts as this one.
+            let start = manifest?.chapters.last { $0.start <= time + 0.05 }?.start ?? 0
+            let to = max(time - back, start, 0)
             if back > 0, to < time {
                 time = to
                 player.seek(to: CMTime(seconds: to, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)

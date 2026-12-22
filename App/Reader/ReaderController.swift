@@ -1032,7 +1032,7 @@ final class ReaderController: UIViewController {
             guard let s = await selection(), let start = s["start"] as? String, let end = s["end"] as? String,
                   let text = s["text"] as? String else { return }
             let h = Highlight(chapter: current.chapter, start: start, end: end, text: text)
-            Library.shared.updateState(model.bookID) { $0.highlights.append(h) }
+            Library.shared.updateState(model.bookID, newPlace: false) { $0.highlights.append(h) }
             _ = await current.js("window.folio.clearSelection();")
             await applyHighlights(current)
             UIImpactFeedbackGenerator(style: .light).impactOccurred()

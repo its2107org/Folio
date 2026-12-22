@@ -281,6 +281,12 @@ enum SelfTest {
         model.goToOtherPlace()
         if !(await waitFor(10) { model.chapter == there }) { fail("\(name): couldn't go to the other device's place") }
         try? await Task.sleep(for: .seconds(2))
+        if library.state(id).locator.chapter != there { fail("\(name): going to the other device's place wasn't kept") }
+        // A highlight isn't a page turn: the place keeps its time, so it can't pull the other device back.
+        let placed = library.state(id).updatedAt
+        library.updateState(id, newPlace: false) { $0.highlights.append(Highlight(chapter: there, start: "0", end: "0", text: "test")) }
+        if library.state(id).updatedAt != placed { fail("\(name): a highlight counted as a new place") }
+        library.updateState(id, newPlace: false) { $0.highlights.removeAll { $0.text == "test" } }
         model.backLocation = nil
     }
 
@@ -291,7 +297,7 @@ enum SelfTest {
         }
         let folder = docs.appendingPathComponent("SelfTestFolder", isDirectory: true)
         let parts = AudioJoiner.look(in: folder)
-        guard case .parts(let files) = parts, files.count == 3 else { fail("Test folder of audio files not found or misread: \(parts)"); return }
+        guard case .parts(let files, let others) = parts, files.count == 3, others.isEmpty else { fail("Test folder of audio files not found or misread: \(parts)"); return }
         if files.map(\.lastPathComponent) != ["part 1.mp3", "part 2.mp3", "part 10.mp3"] { fail("Audio files joined in the wrong order: \(files.map(\.lastPathComponent))") }
         let added = await Library.shared.importFolder(folder)
         guard let book = added.first, let manifest = AudioImporter.loadManifest(book.id) else {

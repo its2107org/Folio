@@ -83,7 +83,7 @@ struct ContentsSheet: View {
                         }
                         .swipeActions {
                             Button(role: .destructive) {
-                                Library.shared.updateState(model.bookID) { s in
+                                Library.shared.updateState(model.bookID, newPlace: false) { s in
                                     if let i = s.highlights.firstIndex(where: { $0.id == h.id }) { s.highlights[i].deleted = true }
                                 }
                                 model.controller?.refreshHighlights()

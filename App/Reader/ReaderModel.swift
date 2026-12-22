@@ -52,7 +52,7 @@ final class ReaderModel {
     var askContext: AskContext?
     var footnote: Footnote?
 
-    struct OtherPlace: Equatable { let locator: Locator; let device: String; let at: Date }
+    struct OtherPlace: Equatable { let locator: Locator; let progress: Double; let device: String; let at: Date }
 
     struct Footnote: Identifiable { let id = UUID(); let text: String; let href: String? }
 
@@ -66,7 +66,10 @@ final class ReaderModel {
     /// The layout the last page was measured in: a new text size or a turned iPad isn't a page turn.
     @ObservationIgnored private var shownLayout = ""
     /// Folio itself is moving to another device's place: that isn't reading here.
-    @ObservationIgnored private var following = false
+    /// (For a few seconds at most, in case the page there turns out to be the one already showing.)
+    @ObservationIgnored private var followingUntil = Date.distantPast
+    /// A place from another device that arrived before the first page was on screen.
+    @ObservationIgnored private var earlyArrival: (state: ReadingState, isNewer: Bool)?
     /// The place this stretch of reading started from. Reading on another device after it was missed here.
     @ObservationIgnored private var startedFrom: Date
 
@@ -151,17 +154,17 @@ final class ReaderModel {
         // Only a real move is saved as reading. Opening a book, or laying it out again, would otherwise stamp an old
         // place as the newest and overwrite where you got to on another device.
         let moved = previous.map { $0.chapter != c || $0.screen != s } ?? false
-        let turned = moved && shownLayout == layoutKey && !following
+        let turned = moved && shownLayout == layoutKey && Date() > followingUntil
         shownLayout = layoutKey
-        following = false
+        if moved { followingUntil = .distantPast }
         chapter = c
         screen = s
         screens = n
         exactPages[c] = n
 
-        // Learn reading pace from forward page turns.
+        // Learn reading pace from forward page turns made here.
         let now = Date()
-        if let previous, isNextPage(from: previous, to: (c, s)) {
+        if turned, let previous, isNextPage(from: previous, to: (c, s)) {
             let words = (publication.spine[safe: previous.chapter]?.words ?? 0) / max(1, screensFor(previous.chapter))
             let seconds = now.timeIntervalSince(pageShownAt)
             pendingPace.append((words, seconds))
@@ -185,6 +188,10 @@ final class ReaderModel {
             }
         } else if previous == nil {
             library.rememberStart(bookID, locator: locator)
+            if let early = earlyArrival {
+                earlyArrival = nil
+                Task { [weak self] in self?.placeArrived(early.state, isNewer: early.isNewer) }
+            }
         }
         if overall > 0.985 && record.finishedAt == nil && c == readingOrder.last && s >= n - 1 {
             library.setFinished(bookID, true)
@@ -208,7 +215,7 @@ final class ReaderModel {
         // Picked up again after a break: anything read elsewhere since the last page here was missed.
         let last = state.updatedAt
         if Date().timeIntervalSince(last) > 600 { startedFrom = max(startedFrom, last) }
-        library.updateState(bookID) { state in
+        library.updateState(bookID, newPlace: position != nil) { state in
             for p in pace { _ = Pace.record(words: p.words, seconds: p.seconds, into: &state) }
             if let position {
                 state.locator = position.0
@@ -221,7 +228,11 @@ final class ReaderModel {
 
     /// A place read on another device has arrived while this book is open here.
     func placeArrived(_ theirs: ReadingState, isNewer: Bool) {
-        guard let shown, isFar(theirs.locator, from: shown) else { return }
+        guard let shown else {
+            if isNewer || earlyArrival == nil { earlyArrival = (theirs, isNewer) }
+            return
+        }
+        guard isFar(theirs.locator, from: shown) else { return }
         if isNewer {
             // Read there after the last page turned here: go there, with a way back.
             startedFrom = max(startedFrom, theirs.updatedAt)
@@ -229,7 +240,7 @@ final class ReaderModel {
         } else if let by = theirs.savedBy, by != SyncEngine.deviceID, theirs.updatedAt > startedFrom {
             // A page was turned here before that place arrived. Don't pull the book away mid-page: offer it.
             startedFrom = theirs.updatedAt
-            otherPlace = OtherPlace(locator: theirs.locator, device: theirs.savedOn ?? "other device", at: theirs.updatedAt)
+            otherPlace = OtherPlace(locator: theirs.locator, progress: theirs.progress, device: theirs.savedOn ?? "other device", at: theirs.updatedAt)
         }
     }
 
@@ -237,7 +248,7 @@ final class ReaderModel {
         guard let controller, let shown, isFar(locator, from: shown) else { return }
         if backLocation == nil { backLocation = shown }
         otherPlace = nil
-        following = true
+        followingUntil = Date().addingTimeInterval(5)
         controller.open(locator: locator)
     }
 
@@ -245,6 +256,14 @@ final class ReaderModel {
         guard let place = otherPlace else { return }
         otherPlace = nil
         backLocation = shown
+        flushState()
+        // Your place now, but only just newer than the last page turned here: if the other device has read on since,
+        // that still counts as later.
+        library.updateState(bookID, at: state.updatedAt.addingTimeInterval(0.001)) {
+            $0.locator = place.locator
+            $0.progress = place.progress
+        }
+        followingUntil = Date().addingTimeInterval(5)
         controller?.open(locator: place.locator)
     }
 

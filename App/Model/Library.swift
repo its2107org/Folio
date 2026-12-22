@@ -124,7 +124,7 @@ final class Library {
 
     // MARK: - Changing
 
-    func importFiles(_ urls: [URL], removeSource: Bool = false, allowSameTitle: Bool = false) async -> [BookRecord] {
+    func importFiles(_ urls: [URL], removeSource: Bool = false, allowSameTitle: Bool = false, shownAs: String? = nil) async -> [BookRecord] {
         var added: [BookRecord] = []
         for url in urls {
             importingCount += 1
@@ -139,7 +139,7 @@ final class Library {
                 if !allowSameTitle, !books.contains(where: { $0.id == record.id }), let twin = books.first(where: { $0.id != record.id && Self.sameBook($0, record) }) {
                     // The same book in another file (say, EPUB and Kindle copies): keep the one you have.
                     try? FileManager.default.removeItem(at: Store.bookDir(record.id))
-                    importProblems.append(ImportProblem(fileName: url.lastPathComponent, message: "“\(twin.title)” is already in your library."))
+                    importProblems.append(ImportProblem(fileName: shownAs ?? url.lastPathComponent, message: "“\(twin.title)” is already in your library."))
                     if removeSource { try? FileManager.default.removeItem(at: url) }
                     continue
                 }
@@ -148,7 +148,9 @@ final class Library {
                 if removeSource { try? FileManager.default.removeItem(at: url) }
             } catch {
                 let message = (error as? LocalizedError)?.errorDescription ?? "Couldn't open this file."
-                importProblems.append(ImportProblem(fileName: url.lastPathComponent, message: message))
+                importProblems.append(ImportProblem(fileName: shownAs ?? url.lastPathComponent, message: message))
+                // Only ever a temporary copy, and it can be hundreds of megabytes.
+                if removeSource { try? FileManager.default.removeItem(at: url) }
             }
         }
         if let last = added.last { lastImported = last }
@@ -167,15 +169,22 @@ final class Library {
         let result: Result<AudioJoiner.Found, Error> = await Task.detached(priority: .userInitiated) {
             do {
                 let found = AudioJoiner.look(in: folder)
-                guard case .parts(let parts) = found else { return .success(found) }
-                return .success(.parts([try await AudioJoiner.join(parts, folderName: name)]))
+                switch found {
+                case .parts(let parts, let others):
+                    others.forEach(Coordinated.fetch)
+                    return .success(.parts([try await AudioJoiner.join(parts, folderName: name)], others: others))
+                case .books(let files): files.forEach(Coordinated.fetch)
+                case .nothing: break
+                }
+                return .success(found)
             } catch {
                 return .failure(error)
             }
         }.value
         importingCount -= 1
         switch result {
-        case .success(.parts(let joined)): return await importFiles(joined, removeSource: true)
+        case .success(.parts(let joined, let others)):
+            return await importFiles(joined, removeSource: true, shownAs: name) + importFiles(others)
         case .success(.books(let files)): return await importFiles(files)
         case .success(.nothing):
             importProblems.append(ImportProblem(fileName: name, message: "There are no books or audiobook files in this folder."))
@@ -233,13 +242,18 @@ final class Library {
         scheduleSave()
     }
 
-    func updateState(_ id: String, _ change: (inout ReadingState) -> Void) {
+    /// Changes what's kept about reading a book. `newPlace`: you moved to a place here, so it counts as the latest
+    /// one. Anything else (a highlight, reading pace) mustn't, or an old page would pull your other device back.
+    /// `at`: when that was, if not now.
+    func updateState(_ id: String, newPlace: Bool = true, at date: Date = .now, _ change: (inout ReadingState) -> Void) {
         var s = states[id] ?? ReadingState()
         change(&s)
-        s.updatedAt = .now
-        s.lastReadAt = .now
-        s.savedBy = SyncEngine.deviceID
-        s.savedOn = UIDevice.current.model
+        if newPlace {
+            s.updatedAt = date
+            s.lastReadAt = .now
+            s.savedBy = SyncEngine.deviceID
+            s.savedOn = UIDevice.current.model
+        }
         states[id] = s
         scheduleSave()
     }

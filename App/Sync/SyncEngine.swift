@@ -378,7 +378,8 @@ final class SyncEngine {
         let dropped: [URL] = await run {
             let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
             return names.map(Coordinated.realName).filter { name in
-                Importer.canImport(URL(fileURLWithPath: name))
+                // A film clip kept in the folder isn't a book. (Folders joined into an audiobook go straight to Books.)
+                Importer.canImport(URL(fileURLWithPath: name)) && !name.lowercased().hasSuffix(".mov")
             }.map { root.appendingPathComponent($0) }
         }
         for url in dropped {

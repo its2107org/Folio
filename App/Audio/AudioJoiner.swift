@@ -10,7 +10,8 @@ enum AudioJoiner {
     static let chaptersKey = "folio.chapters"
 
     enum Found: Equatable {
-        case parts([URL])
+        /// `others`: whole books in the same folder (the ebook, say), to add one by one.
+        case parts([URL], others: [URL])
         /// Whole books to add one by one.
         case books([URL])
         case nothing
@@ -18,18 +19,33 @@ enum AudioJoiner {
 
     /// Everything playable or readable in a folder and the folders inside it ("CD 1", "CD 2"), in order.
     static func look(in folder: URL) -> Found {
-        let base = folder.standardizedFileURL.path
-        let walker = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles])
+        let base = folder.standardizedFileURL.pathComponents.count
+        let walker = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey])
         var files: [URL] = []
         while let url = walker?.nextObject() as? URL {
-            guard (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true, Importer.canImport(url) else { continue }
-            files.append(url)
+            // A file still in iCloud can show as ".name.icloud": it's counted by its real name, so no chapter is missed.
+            let name = Coordinated.realName(url.lastPathComponent)
+            if name.hasPrefix(".") { walker?.skipDescendants(); continue }
+            let real = url.deletingLastPathComponent().appendingPathComponent(name)
+            // (A film clip among them isn't part of a book.)
+            guard (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
+                  Importer.canImport(real), real.pathExtension.lowercased() != "mov", !files.contains(real) else { continue }
+            files.append(real)
         }
-        func place(_ url: URL) -> String { String(url.standardizedFileURL.path.dropFirst(base.count)) }
-        files.sort { place($0).localizedStandardCompare(place($1)) == .orderedAscending }
-        let parts = files.filter { partExtensions.contains($0.pathExtension.lowercased()) }
+        // Folder by folder, then by name without its ending, so "Chapter 1" comes before "Chapter 1 - Epilogue".
+        func place(_ url: URL) -> [String] { Array(url.deletingPathExtension().standardizedFileURL.pathComponents.dropFirst(base)) }
+        files.sort { a, b in
+            let a = place(a), b = place(b)
+            for (x, y) in zip(a, b) {
+                let order = x.localizedStandardCompare(y)
+                if order != .orderedSame { return order == .orderedAscending }
+            }
+            return a.count < b.count
+        }
         if files.isEmpty { return .nothing }
-        return parts.count > 1 && parts.count == files.count ? .parts(parts) : .books(files)
+        let parts = files.filter { partExtensions.contains($0.pathExtension.lowercased()) }
+        guard parts.count > 1 else { return .books(files) }
+        return .parts(parts, others: files.filter { !parts.contains($0) })
     }
 
     /// Makes one file from the parts, with a chapter for each. The caller deletes it when done.
@@ -43,6 +59,7 @@ enum AudioJoiner {
         var end = CMTime.zero
         for url in parts {
             Coordinated.fetch(url)
+            guard FileManager.default.fileExists(atPath: url.path) else { throw JoinError.notHere(url.lastPathComponent) }
             let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
             guard let source = try? await asset.loadTracks(withMediaType: .audio).first,
                   let range = try? await source.load(.timeRange), range.duration.seconds > 0 else {
@@ -109,10 +126,11 @@ enum AudioJoiner {
     }
 
     enum JoinError: LocalizedError {
-        case part(String), failed
+        case part(String), notHere(String), failed
         var errorDescription: String? {
             switch self {
             case .part(let name): "“\(name)” couldn't be read, so the audiobook wasn't added. Check that file and try again."
+            case .notHere(let name): "“\(name)” hasn't downloaded from iCloud yet, so the audiobook wasn't added. Check your connection and try again."
             case .failed: "These files couldn't be joined into one audiobook. Your iPhone or iPad may be short of space."
             }
         }
