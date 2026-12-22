@@ -10,6 +10,19 @@ on:
     - cron: "17 5 1 * *"
 
 jobs:
+  keep-schedule:
+    # GitHub switches off scheduled jobs after 60 days without a change to the repo. Re-enabling this
+    # workflow on every monthly run restarts that clock, so the TestFlight copy never expires.
+    name: Keep the monthly rebuild switched on
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/build.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   build:
     name: Build and send to TestFlight
     runs-on: macos-26

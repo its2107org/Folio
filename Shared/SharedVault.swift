@@ -25,11 +25,15 @@ enum SharedVault {
     @discardableResult
     static func write(_ data: Data, service: String, account: String) -> Bool {
         for useGroup in [true, false] {
-            var query = baseQuery(service: service, account: account, useGroup: useGroup)
-            SecItemDelete(query as CFDictionary)
-            query[kSecValueData as String] = data
-            query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            let status = SecItemAdd(query as CFDictionary, nil)
+            // Replace in place, so a failed write leaves the earlier copy rather than nothing.
+            let query = baseQuery(service: service, account: account, useGroup: useGroup)
+            var status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+            if status == errSecItemNotFound {
+                var add = query
+                add[kSecValueData as String] = data
+                add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+                status = SecItemAdd(add as CFDictionary, nil)
+            }
             if status == errSecSuccess { return true }
             if status != errSecMissingEntitlement { return false }
         }

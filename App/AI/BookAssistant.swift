@@ -162,7 +162,7 @@ final class AssistantNotes {
     /// Notes end with a full stop or similar ("—" marks a page with nothing to note).
     nonisolated static func looksFinished(_ note: String) -> Bool {
         guard let last = note.trimmingCharacters(in: .whitespacesAndNewlines).last else { return false }
-        return ".!?…—\"'”’)*»>]_。！？」』）】".contains(last)
+        return ".!?…—\"'”’)*»》]_。！？」』）】".contains(last)
     }
 
     private func load(_ id: String) -> File {
@@ -214,7 +214,8 @@ final class AssistantNotes {
     /// Makes sure every listed chapter has notes, reporting progress as it goes.
     func ensure(bookID: String, title: String, author: String, chapters: [Int], engine: AssistantEngine, background: Bool = false,
                 progress: @escaping (Int, Int) -> Void) async throws {
-        let missing = chapters.filter { note(bookID, $0) == nil }
+        // (Claude couldn't finish some earlier: not tried again, at a cost each time, until the app restarts.)
+        let missing = chapters.filter { note(bookID, $0) == nil && !(engine == .claude && unfinished.contains("\(bookID)#\($0)")) }
         guard !missing.isEmpty else { return }
         var done = 0
         progress(0, missing.count)
@@ -235,6 +236,7 @@ final class AssistantNotes {
                             // One chapter that can't be finished is skipped, not allowed to stop all the others.
                             do { return (c, try await Self.summarise(text: text, book: book, engine: .claude)) }
                             catch AssistantError.unfinished { return (c, nil) }
+                            catch AssistantError.declined { return (c, nil) }
                         }
                     }
                     for try await (c, summary) in group {
