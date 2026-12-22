@@ -45,16 +45,25 @@ jobs:
         run: |
           title="The monthly rebuild isn't working"
           last=$(gh api "repos/$GH_REPO/actions/workflows/build.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].created_at // empty')
-          open=$(gh issue list --state open --author "app/github-actions" --limit 100 --json number,title --jq "[.[] | select(.title == \"$title\")][0].number // empty")
+          open=$(gh api "repos/$GH_REPO/issues?state=open&per_page=100" --jq "[.[] | select(.title == \"$title\" and .user.login == \"github-actions[bot]\")][0].number // empty") || open=""
           age=999
           if [ -n "$last" ]; then age=$(( ($(date +%s) - $(date -d "$last" +%s)) / 86400 )); fi
           echo "Last good build: ${last:-none} ($age days ago)"
           if [ "$age" -le 20 ]; then
-            if [ -n "$open" ]; then gh issue close "$open" --comment "Fixed: a new build went out on ${last%T*}."; fi
+            if [ -n "$open" ]; then gh issue close "$open" --comment "Fixed: a new build was sent on ${last%T*}."; fi
             exit 0
           fi
-          gh workflow run build.yml --ref main
-          if [ "$(date -u +%-d)" -lt 17 ] || [ -n "$open" ]; then exit 0; fi
-          ends="soon"
-          if [ -n "$last" ]; then ends="on $(date -u -d "$last + 90 days" '+%-d %B %Y')"; fi
-          gh issue create --title "$title" --body "@its2107 This app hasn't had a new TestFlight build since ${last%T*}, and the last one stops opening $ends. It has been tried again automatically and is still failing. Ask Claude to look at it."
+          # If even starting it is refused, that's worth hearing about straight away.
+          started=yes
+          gh workflow run build.yml --ref main || started=no
+          if [ -z "$open" ] && { [ "$started" = no ] || [ "$(date -u +%-d)" -ge 17 ]; }; then
+            if [ -z "$last" ]; then
+              news="This app has never had a TestFlight build that worked."
+            elif [ "$age" -ge 90 ]; then
+              news="The last TestFlight build was sent on ${last%T*}, so it no longer opens."
+            else
+              news="The last TestFlight build was sent on ${last%T*} and stops opening on $(date -u -d "$last + 90 days" '+%-d %B %Y')."
+            fi
+            gh issue create --title "$title" --body "@its2107 $news The monthly rebuild has been failing. Ask Claude to look at it."
+          fi
+          [ "$started" = yes ]
