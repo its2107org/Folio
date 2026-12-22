@@ -119,7 +119,11 @@ enum Collections {
 final class AssistantNotes {
     static let shared = AssistantNotes()
 
-    private struct File: Codable { var chapters: [String: String] = [:] }
+    private struct File: Codable {
+        var chapters: [String: String] = [:]
+        /// Set once notes cut short by earlier versions have been cleared out.
+        var checked: Bool?
+    }
     private var cache: [String: File] = [:]
     private var lastChapter: [String: Int] = [:]
     private var background: Task<Void, Never>?
@@ -153,9 +157,20 @@ final class AssistantNotes {
         return try await Self.combine(notes, book: point.workLine, instructions: instructions)
     }
 
+    /// Notes end with a full stop or similar ("—" marks a page with nothing to note).
+    nonisolated static func looksFinished(_ note: String) -> Bool {
+        guard let last = note.trimmingCharacters(in: .whitespacesAndNewlines).last else { return false }
+        return ".!?…—\"'”’)*".contains(last)
+    }
+
     private func load(_ id: String) -> File {
         if let f = cache[id] { return f }
-        let f = (try? Data(contentsOf: Store.notesURL(id))).flatMap { try? JSONDecoder().decode(File.self, from: $0) } ?? File()
+        var f = (try? Data(contentsOf: Store.notesURL(id))).flatMap { try? JSONDecoder().decode(File.self, from: $0) } ?? File()
+        if f.checked != true {
+            // Earlier versions could keep a blank note or half of one: those are made again when next needed.
+            f.chapters = f.chapters.filter { Self.looksFinished($0.value) }
+            f.checked = true
+        }
         cache[id] = f
         return f
     }
@@ -249,7 +264,13 @@ final class AssistantNotes {
 
             Write notes on this section in 120–180 words: what happens (or, for non-fiction, the main points and evidence), who appears (with a few words on who each new person is), and anything revealed that matters later. Use names exactly as the book does.
             """
-            return try await Claude.complete(model: Claude.notesModel, system: instructions, prompt: prompt, maxTokens: 600, effort: "low")
+            // The limit covers Claude's thinking as well as the notes, so it's roomy; if they're still cut short,
+            // once more with a lot more room. Unfinished notes are never kept.
+            do {
+                return try await Claude.complete(model: Claude.notesModel, system: instructions, prompt: prompt, maxTokens: 2000, effort: "low")
+            } catch AssistantError.unfinished {
+                return try await Claude.complete(model: Claude.notesModel, system: instructions, prompt: prompt, maxTokens: 6000, effort: "low")
+            }
         case .local:
             let pieces = chunks(clean, size: LocalModel.chunkCharacters)
             var notes: [String] = []
@@ -541,7 +562,7 @@ final class AskSession {
             **Where you left off** – two or three sentences on the last few pages.
             **People to remember** – a bullet list of the important people (or key ideas), each with a few words on who they are and where things stand.
             """
-            _ = try await Claude.stream(model: Claude.answerModel, system: system, prompt: prompt, maxTokens: 1800) { [weak self] in self?.show($0) }
+            _ = try await Claude.stream(model: Claude.answerModel, system: system, prompt: prompt, maxTokens: 4000) { [weak self] in self?.show($0) }
         case .local:
             // The built-in model has a small memory: read this chapter (or story) so far in pieces first,
             // so the catch-up covers all of it, not just the last page.
@@ -631,7 +652,7 @@ final class AskSession {
 
             Answer with a one-sentence summary in bold, then the key facts as short bullets (who they are, relationships, what they've done so far, how they've changed). Keep it under 220 words.
             """
-            _ = try await Claude.stream(model: Claude.answerModel, system: system, prompt: prompt, maxTokens: 1000) { [weak self] in self?.show($0) }
+            _ = try await Claude.stream(model: Claude.answerModel, system: system, prompt: prompt, maxTokens: 3000) { [weak self] in self?.show($0) }
         case .local:
             let picked = Mentions.pick(all, maxCharacters: 5200)
             let passages = picked.map { "…\($0.text)…" }.joined(separator: "\n")
@@ -686,7 +707,7 @@ final class AskSession {
 
             Question: \(q)
             """
-            _ = try await Claude.stream(model: Claude.answerModel, system: system, prompt: prompt, maxTokens: 900) { [weak self] in self?.show($0) }
+            _ = try await Claude.stream(model: Claude.answerModel, system: system, prompt: prompt, maxTokens: 3000) { [weak self] in self?.show($0) }
         case .local:
             let soFar = try await AssistantNotes.shared.notesSoFar(point) { [weak self] done, total in
                 Task { @MainActor in self?.status = total > 1 ? "Reading back (\(done) of \(total))…" : "Thinking…" }

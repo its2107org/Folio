@@ -20,7 +20,7 @@ final class NetworkWatch: @unchecked Sendable {
 }
 
 enum AssistantError: LocalizedError {
-    case noKey, badKey, noCredit, busy, offline, dropped, declined, unavailable(String), other(String)
+    case noKey, badKey, noCredit, busy, offline, dropped, declined, unfinished, unavailable(String), other(String)
 
     var errorDescription: String? {
         switch self {
@@ -31,6 +31,7 @@ enum AssistantError: LocalizedError {
         case .offline: "No internet connection. Switch the assistant to \"On this device\" in settings to use it offline."
         case .dropped: "The connection dropped. Try again."
         case .declined: "The assistant wasn't able to answer that one."
+        case .unfinished: "The assistant's answer was cut short. Try again."
         case .unavailable(let why): why
         case .other(let m): m
         }
@@ -44,7 +45,7 @@ enum AssistantError: LocalizedError {
 
 /// Talks to Claude directly from the device with the owner's own key.
 enum Claude {
-    static let answerModel = "claude-sonnet-5-5"
+    static let answerModel = "claude-sonnet-5-6"
     static let notesModel = "claude-haiku-5-5"
     private static let endpoint = URL(string: "https://api.anthropic.com/v1/messages")!
 
@@ -82,7 +83,7 @@ enum Claude {
         ]
     }
 
-    /// One complete answer.
+    /// One complete answer. An empty one, or one cut off at `maxTokens`, is an error, never returned as if finished.
     static func complete(model: String, system: String, prompt: String, maxTokens: Int = 1200, effort: String = "low") async throws -> String {
         guard let key = KeyStore.claudeKey else { throw AssistantError.noKey }
         let req = try request(body(model: model, system: system, prompt: prompt, maxTokens: maxTokens, effort: effort), key: key, stream: false)
@@ -94,7 +95,10 @@ enum Claude {
             if status == 200 {
                 if (json["stop_reason"] as? String) == "refusal" { throw AssistantError.declined }
                 let blocks = json["content"] as? [[String: Any]] ?? []
-                return blocks.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined()
+                let text = blocks.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined()
+                guard json["stop_reason"] as? String == "end_turn",
+                      !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw AssistantError.unfinished }
+                return text
             }
             if try await shouldRetry(status: status, json: json, attempt: attempt) { continue }
         }
@@ -120,6 +124,7 @@ enum Claude {
                 throw AssistantError.busy
             }
             var text = ""
+            var stopReason: String?
             var lastPush = Date.distantPast
             do {
                 for try await line in bytes.lines {
@@ -137,9 +142,8 @@ enum Claude {
                             }
                         }
                     case "message_delta":
-                        if let delta = event["delta"] as? [String: Any], delta["stop_reason"] as? String == "refusal", text.isEmpty {
-                            throw AssistantError.declined
-                        }
+                        if let reason = (event["delta"] as? [String: Any])?["stop_reason"] as? String { stopReason = reason }
+                        if stopReason == "refusal", text.isEmpty { throw AssistantError.declined }
                     case "error":
                         let message = ((event["error"] as? [String: Any])?["message"] as? String) ?? ""
                         if text.isEmpty { throw AssistantError.other(message.isEmpty ? "Claude stopped unexpectedly." : message) }
@@ -151,7 +155,9 @@ enum Claude {
                 if text.isEmpty { try mapNetwork(error, attempt: attempt); continue }
             }
             if Task.isCancelled { throw CancellationError() }
-            let final = text
+            if text.isEmpty { throw stopReason == nil ? AssistantError.dropped : AssistantError.unfinished }
+            // Say so when it stops early, rather than looking finished.
+            let final = stopReason == "end_turn" ? text : text + "\n\n**This answer was cut short.** Ask again for all of it."
             await update(final)
             return final
         }
