@@ -40,6 +40,8 @@ final class ReaderModel {
     /// Chapters where the book's own styling had to be overridden.
     var fixedChapters: [Int: Int] = [:]
     var backLocation: Locator?
+    /// Where you got to on another device, when this one had already moved on from an older place.
+    var otherPlace: OtherPlace?
     var hasSelection = false
 
     // Sheets and pop-ups.
@@ -50,6 +52,8 @@ final class ReaderModel {
     var askContext: AskContext?
     var footnote: Footnote?
 
+    struct OtherPlace: Equatable { let locator: Locator; let device: String; let at: Date }
+
     struct Footnote: Identifiable { let id = UUID(); let text: String; let href: String? }
 
     weak var controller: ReaderController?
@@ -57,6 +61,14 @@ final class ReaderModel {
     @ObservationIgnored private var pageShownAt = Date()
     @ObservationIgnored private var lastPage: (chapter: Int, screen: Int)?
     @ObservationIgnored private var activity: NSUserActivity?
+    /// The page on screen now, whether or not it's been saved.
+    @ObservationIgnored private var shown: Locator?
+    /// The layout the last page was measured in: a new text size or a turned iPad isn't a page turn.
+    @ObservationIgnored private var shownLayout = ""
+    /// Folio itself is moving to another device's place: that isn't reading here.
+    @ObservationIgnored private var following = false
+    /// The place this stretch of reading started from. Reading on another device after it was missed here.
+    @ObservationIgnored private var startedFrom: Date
 
     /// The book that's open, for the built-in self-test.
     static weak var active: ReaderModel?
@@ -70,6 +82,7 @@ final class ReaderModel {
         self.settings = ReaderSettings.saved
         self.exactPages = [:]
         let st = Library.shared.state(record.id)
+        self.startedFrom = st.updatedAt
         if let last = st.lastReadAt, st.progress > 0.02 {
             self.daysAway = Date().timeIntervalSince(last) / 86400
         } else {
@@ -135,6 +148,12 @@ final class ReaderModel {
 
     func pageSettled(chapter c: Int, screen s: Int, screens n: Int, anchor: String?) {
         let previous = lastPage
+        // Only a real move is saved as reading. Opening a book, or laying it out again, would otherwise stamp an old
+        // place as the newest and overwrite where you got to on another device.
+        let moved = previous.map { $0.chapter != c || $0.screen != s } ?? false
+        let turned = moved && shownLayout == layoutKey && !following
+        shownLayout = layoutKey
+        following = false
         chapter = c
         screen = s
         screens = n
@@ -153,14 +172,19 @@ final class ReaderModel {
         let progression = n > 1 ? Double(s) / Double(n - 1) : 0
         let locator = Locator(chapter: c, progression: progression, anchor: anchor)
         let overall = progress
+        shown = locator
         // Saving to the library makes the whole library redraw, so it waits until page turning pauses:
         // a page turn never has to wait for it.
-        pendingPosition = (locator, overall)
-        flushTask?.cancel()
-        flushTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1.5))
-            guard !Task.isCancelled else { return }
-            self?.flushState()
+        if turned {
+            pendingPosition = (locator, overall)
+            flushTask?.cancel()
+            flushTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1.5))
+                guard !Task.isCancelled else { return }
+                self?.flushState()
+            }
+        } else if previous == nil {
+            library.rememberStart(bookID, locator: locator)
         }
         if overall > 0.985 && record.finishedAt == nil && c == readingOrder.last && s >= n - 1 {
             library.setFinished(bookID, true)
@@ -181,6 +205,9 @@ final class ReaderModel {
         let pace = pendingPace, position = pendingPosition
         pendingPace = []
         pendingPosition = nil
+        // Picked up again after a break: anything read elsewhere since the last page here was missed.
+        let last = state.updatedAt
+        if Date().timeIntervalSince(last) > 600 { startedFrom = max(startedFrom, last) }
         library.updateState(bookID) { state in
             for p in pace { _ = Pace.record(words: p.words, seconds: p.seconds, into: &state) }
             if let position {
@@ -188,6 +215,41 @@ final class ReaderModel {
                 state.progress = position.1
             }
         }
+    }
+
+    // MARK: - Reading on another device
+
+    /// A place read on another device has arrived while this book is open here.
+    func placeArrived(_ theirs: ReadingState, isNewer: Bool) {
+        guard let shown, isFar(theirs.locator, from: shown) else { return }
+        if isNewer {
+            // Read there after the last page turned here: go there, with a way back.
+            startedFrom = max(startedFrom, theirs.updatedAt)
+            follow(theirs.locator)
+        } else if let by = theirs.savedBy, by != SyncEngine.deviceID, theirs.updatedAt > startedFrom {
+            // A page was turned here before that place arrived. Don't pull the book away mid-page: offer it.
+            startedFrom = theirs.updatedAt
+            otherPlace = OtherPlace(locator: theirs.locator, device: theirs.savedOn ?? "other device", at: theirs.updatedAt)
+        }
+    }
+
+    func follow(_ locator: Locator) {
+        guard let controller, let shown, isFar(locator, from: shown) else { return }
+        if backLocation == nil { backLocation = shown }
+        otherPlace = nil
+        following = true
+        controller.open(locator: locator)
+    }
+
+    func goToOtherPlace() {
+        guard let place = otherPlace else { return }
+        otherPlace = nil
+        backLocation = shown
+        controller?.open(locator: place.locator)
+    }
+
+    private func isFar(_ a: Locator, from b: Locator) -> Bool {
+        a.chapter != b.chapter || abs(a.progression - b.progression) > 0.02
     }
 
     private func isNextPage(from a: (chapter: Int, screen: Int), to b: (chapter: Int, screen: Int)) -> Bool {

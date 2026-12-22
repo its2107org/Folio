@@ -41,6 +41,8 @@ mkdir -p "$SHOTS"
 DATA=$(xcrun simctl get_app_container "$UDID" "$BID" data)
 mkdir -p "$DATA/Documents/SelfTest"
 cp testbooks/* "$DATA/Documents/SelfTest/"
+mkdir -p "$DATA/Documents/SelfTestFolder"
+cp scripts/test-audio/* "$DATA/Documents/SelfTestFolder/"
 
 xcrun simctl launch --terminate-running-process "$UDID" "$BID" -FolioSelfTest
 LAST=""

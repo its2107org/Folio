@@ -35,6 +35,8 @@ struct LibraryView: View {
     @AppStorage("shelf") private var shelf: Shelf = .all
     @AppStorage("shelfSort") private var sort: ShelfSort = .recent
     @State private var importing = false
+    /// The file picker is choosing a folder rather than files.
+    @State private var pickingFolder = false
     @State private var dropTargeted = false
     @State private var info: BookRecord?
     @State private var deleting: BookRecord?
@@ -88,10 +90,12 @@ struct LibraryView: View {
             }
             .refreshable { await sync.syncNow() }
         }
-        .fileImporter(isPresented: $importing, allowedContentTypes: Self.importTypes, allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $importing, allowedContentTypes: pickingFolder ? [.folder] : Self.importTypes, allowsMultipleSelection: !pickingFolder) { result in
             if case .success(let urls) = result {
+                let folder = pickingFolder ? urls.first : nil
                 Task {
-                    let added = await library.importFiles(urls)
+                    let added: [BookRecord]
+                    if let folder { added = await library.importFolder(folder) } else { added = await library.importFiles(urls) }
                     if added.count == 1, let b = added.first { app.open(b.id) }
                 }
             }
@@ -150,7 +154,10 @@ struct LibraryView: View {
                 Image(systemName: shelf == .all ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
             }
             .accessibilityLabel("Show and sort")
-            Button { importing = true } label: { Image(systemName: "plus") }
+            Menu {
+                Button("Books or audiobooks", systemImage: "book") { pickingFolder = false; importing = true }
+                Button("Folder of MP3s as one audiobook", systemImage: "folder") { pickingFolder = true; importing = true }
+            } label: { Image(systemName: "plus") }
                 .accessibilityLabel("Add books")
         }
     }
@@ -203,7 +210,7 @@ struct LibraryView: View {
             Text("No books yet").font(.title3.weight(.semibold))
             Text("EPUB, Kindle and audiobook files.")
                 .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            Button { importing = true } label: { Label("Add books", systemImage: "plus").padding(.horizontal, 8) }
+            Button { pickingFolder = false; importing = true } label: { Label("Add books", systemImage: "plus").padding(.horizontal, 8) }
                 .buttonStyle(.glassProminent)
                 .padding(.top, 4)
         }

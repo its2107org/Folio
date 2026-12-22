@@ -64,7 +64,8 @@ enum Store {
 /// Turns a file (from Files, the share sheet, or the sync folder) into a book in the library.
 enum Importer {
     static let ebookExtensions: Set<String> = ["epub", "mobi", "azw", "azw3", "prc", "kf8", "kepub"]
-    static let audioExtensions: Set<String> = ["m4b", "m4a", "mp3", "aac", "wav", "aiff", "aif", "flac", "caf"]
+    static let audioExtensions: Set<String> = ["m4b", "m4a", "mp3", "aac", "wav", "aiff", "aif", "flac", "caf",
+                                              "mov" /* a folder of files joined into one, see AudioJoiner */]
 
     static func canImport(_ url: URL) -> Bool {
         let ext = url.pathExtension.lowercased()

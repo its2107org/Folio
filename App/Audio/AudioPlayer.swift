@@ -168,6 +168,16 @@ final class AudioPlayer {
             // Don't let the first tick (which may still report the old spot) save it.
             lastSave = Date()
         }
+        // Back after a pause: a few seconds again, to pick up the thread.
+        if !isPlaying, let id = bookID, let last = Library.shared.state(id).lastReadAt {
+            let back = Self.rewind(afterPause: Date().timeIntervalSince(last))
+            let to = max(time - back, manifest?.chapters[safe: chapterIndex]?.start ?? 0, 0)
+            if back > 0, to < time {
+                time = to
+                player.seek(to: CMTime(seconds: to, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+                if sleepAtChapterEnd { armChapterSleep() }
+            }
+        }
         systemPausedAt = nil
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, policy: .longFormAudio)
         try? AVAudioSession.sharedInstance().setActive(true)
@@ -175,6 +185,17 @@ final class AudioPlayer {
         isPlaying = true
         if let id = bookID { Library.shared.markOpened(id) }
         updateNowPlaying()
+    }
+
+    /// How far to go back when listening starts again. (Moving the place by hand counts as listening, so a spot you
+    /// chose is where it starts.)
+    static func rewind(afterPause seconds: Double) -> Double {
+        switch seconds {
+        case ..<20: 0
+        case ..<300: 3
+        case ..<3600: 10
+        default: 20
+        }
     }
 
     func pause() {

@@ -440,6 +440,12 @@ enum Coordinated {
         return result
     }
 
+    /// Waits until a file that may only be in iCloud is on this device.
+    static func fetch(_ url: URL) {
+        var error: NSError?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { _ in }
+    }
+
     @discardableResult
     static func write(_ data: Data, to url: URL) -> Bool {
         var error: NSError?

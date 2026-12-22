@@ -158,6 +158,33 @@ final class Library {
         return added
     }
 
+    /// Adds a folder: numbered audio files become one audiobook; whole books in it are added one by one.
+    func importFolder(_ folder: URL) async -> [BookRecord] {
+        let access = folder.startAccessingSecurityScopedResource()
+        defer { if access { folder.stopAccessingSecurityScopedResource() } }
+        let name = folder.lastPathComponent
+        importingCount += 1
+        let result: Result<AudioJoiner.Found, Error> = await Task.detached(priority: .userInitiated) {
+            do {
+                let found = AudioJoiner.look(in: folder)
+                guard case .parts(let parts) = found else { return .success(found) }
+                return .success(.parts([try await AudioJoiner.join(parts, folderName: name)]))
+            } catch {
+                return .failure(error)
+            }
+        }.value
+        importingCount -= 1
+        switch result {
+        case .success(.parts(let joined)): return await importFiles(joined, removeSource: true)
+        case .success(.books(let files)): return await importFiles(files)
+        case .success(.nothing):
+            importProblems.append(ImportProblem(fileName: name, message: "There are no books or audiobook files in this folder."))
+        case .failure(let error):
+            importProblems.append(ImportProblem(fileName: name, message: (error as? LocalizedError)?.errorDescription ?? "Couldn't open this folder."))
+        }
+        return []
+    }
+
     static func sameBook(_ a: BookRecord, _ b: BookRecord) -> Bool {
         func norm(_ s: String) -> String {
             s.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).joined()
@@ -211,13 +238,27 @@ final class Library {
         change(&s)
         s.updatedAt = .now
         s.lastReadAt = .now
+        s.savedBy = SyncEngine.deviceID
+        s.savedOn = UIDevice.current.model
         states[id] = s
         scheduleSave()
+    }
+
+    /// The first page shown in a new book. Kept without a time, so it never counts as newer than real reading on
+    /// another device.
+    func rememberStart(_ id: String, locator: Locator) {
+        var s = states[id] ?? ReadingState()
+        guard s.updatedAt == .distantPast else { return }
+        s.locator = locator
+        states[id] = s
     }
 
     /// Takes in what another device knows, keeping whichever is newer.
     func merge(_ other: Saved) {
         var changed = false
+        // A page just turned here counts before comparing places.
+        let reader = ReaderModel.active
+        reader?.flushState()
         for (id, date) in other.removed where (removed[id] ?? .distantPast) < date {
             if let b = book(id), b.addedAt > date { continue } // re-added since
             removed[id] = date
@@ -246,11 +287,14 @@ final class Library {
         for (id, theirs) in other.states {
             var mine = states[id] ?? ReadingState()
             let before = mine
+            let theirsIsNewer = theirs.updatedAt > mine.updatedAt
             if theirs.updatedAt > mine.updatedAt {
                 mine.locator = theirs.locator
                 mine.progress = theirs.progress
                 mine.updatedAt = theirs.updatedAt
                 mine.lastReadAt = theirs.lastReadAt
+                mine.savedBy = theirs.savedBy
+                mine.savedOn = theirs.savedOn
             }
             // Pace and time read: take the larger, so neither device's reading is lost.
             if theirs.paceSeconds > mine.paceSeconds { mine.paceSeconds = theirs.paceSeconds; mine.paceWords = theirs.paceWords }
@@ -262,6 +306,7 @@ final class Library {
             }
             mine.highlights = byID.values.sorted { $0.createdAt < $1.createdAt }
             if mine != before { states[id] = mine; changed = true }
+            if let reader, reader.bookID == id { reader.placeArrived(theirs, isNewer: theirsIsNewer) }
         }
         if changed { scheduleSave(sync: false) }
     }

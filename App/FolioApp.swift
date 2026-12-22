@@ -169,6 +169,8 @@ final class AppModel {
         guard let id = activity.userInfo?["book"] as? String else { return }
         if let data = activity.userInfo?["locator"] as? Data, let locator = try? JSONDecoder().decode(Locator.self, from: data) {
             Library.shared.updateState(id) { $0.locator = locator }
+            // Already open here: go to the page that was handed over.
+            if let reader = ReaderModel.active, reader.bookID == id { reader.follow(locator) }
         }
         open(id)
     }

@@ -208,6 +208,7 @@ enum SelfTest {
             if index == 0 {
                 await textSizeCheck(model, name: name, info: &info)
                 await screensCheck(model, id: id, name: name)
+                await otherDeviceCheck(model, id: id, name: name)
             }
             if let i = books.firstIndex(where: { ($0["file"] as? String) == name }) { books[i] = info }
             report["books"] = books
@@ -226,6 +227,8 @@ enum SelfTest {
             try? await Task.sleep(for: .seconds(1.2))
         }
 
+        await audioChecks()
+
         // Search across a whole book.
         if let (id, name) = ebookIDs.first, let p = library.publication(id) {
             let hits = BookSearch.search(bookID: id, publication: p, query: "the", limit: 400)
@@ -239,6 +242,74 @@ enum SelfTest {
         let failures = report["failures"] as? [String] ?? []
         report["passed"] = failures.isEmpty
         await stage("done", hold: 0)
+    }
+
+    /// Reading the same book on another device while it's open here.
+    private static func otherDeviceCheck(_ model: ReaderModel, id: String, name: String) async {
+        let library = Library.shared
+        guard model.readingOrder.count > 4 else { return }
+        model.backLocation = nil
+        func elsewhere(_ chapter: Int, at date: Date) -> Library.Saved {
+            var state = ReadingState()
+            state.locator = Locator(chapter: chapter)
+            state.updatedAt = date
+            state.savedBy = "another-device"
+            state.savedOn = "iPad"
+            return Library.Saved(states: [id: state])
+        }
+        let here = model.chapter
+        let there = model.readingOrder.last { $0 != here } ?? 0
+        model.flushState()
+        let later = Date()
+        library.merge(elsewhere(there, at: later))
+        if !(await waitFor(10) { model.chapter == there }) { fail("\(name): didn't follow the place read on another device") }
+        try? await Task.sleep(for: .seconds(2.5))
+        if abs(library.state(id).updatedAt.timeIntervalSince(later)) > 0.01 { fail("\(name): following another device was saved as reading here") }
+        if model.backLocation == nil { fail("\(name): no way back after following another device") }
+        model.controller?.goBack()
+        _ = await waitFor(10) { model.chapter == here }
+        // A page turned here just before the other place arrives: both are kept.
+        let between = Date()
+        try? await Task.sleep(for: .milliseconds(300))
+        model.controller?.goTo(chapter: model.readingOrder.first { $0 != here && $0 != there } ?? here, target: .start)
+        try? await Task.sleep(for: .seconds(2.5))
+        let mine = model.chapter
+        library.merge(elsewhere(there, at: between))
+        if model.chapter != mine || library.state(id).locator.chapter != mine { fail("\(name): an older place moved the open book") }
+        if model.otherPlace?.locator.chapter != there { fail("\(name): the other device's place wasn't offered") }
+        await stage("reader-other-place", hold: 2)
+        model.goToOtherPlace()
+        if !(await waitFor(10) { model.chapter == there }) { fail("\(name): couldn't go to the other device's place") }
+        try? await Task.sleep(for: .seconds(2))
+        model.backLocation = nil
+    }
+
+    /// Joining a folder of numbered files, and the short rewind after a pause.
+    private static func audioChecks() async {
+        if AudioPlayer.rewind(afterPause: 5) != 0 || AudioPlayer.rewind(afterPause: 60) != 3 || AudioPlayer.rewind(afterPause: 86_400) != 20 {
+            fail("Audiobook rewind after a pause is wrong")
+        }
+        let folder = docs.appendingPathComponent("SelfTestFolder", isDirectory: true)
+        let parts = AudioJoiner.look(in: folder)
+        guard case .parts(let files) = parts, files.count == 3 else { fail("Test folder of audio files not found or misread: \(parts)"); return }
+        if files.map(\.lastPathComponent) != ["part 1.mp3", "part 2.mp3", "part 10.mp3"] { fail("Audio files joined in the wrong order: \(files.map(\.lastPathComponent))") }
+        let added = await Library.shared.importFolder(folder)
+        guard let book = added.first, let manifest = AudioImporter.loadManifest(book.id) else {
+            fail("A folder of audio files didn't become a book: \(Library.shared.importProblems.map(\.message))")
+            return
+        }
+        report["joined"] = ["title": book.title, "duration": manifest.duration, "chapters": manifest.chapters.map { "\($0.title) @\($0.start)" }]
+        if manifest.chapters.count != 3 { fail("Joined audiobook has \(manifest.chapters.count) chapters, not 3") }
+        if !(zip(manifest.chapters, manifest.chapters.dropFirst()).allSatisfy { $1.start > $0.start + 1 }) { fail("Joined chapters aren't in order") }
+        // It really plays, from the last chapter.
+        let player = AudioPlayer.shared
+        player.load(book)
+        player.goToChapter(2)
+        let from = player.time
+        player.play()
+        if !(await waitFor(10) { player.time > from + 1 }) { fail("Joined audiobook didn't play") }
+        player.pause()
+        player.stop()
     }
 
     private static func everyPageCheck(_ model: ReaderModel, name: String, info: inout [String: Any], label: String) async {

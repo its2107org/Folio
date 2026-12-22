@@ -22,6 +22,8 @@ enum AudioImporter {
         let duration: Double
         do { duration = try await asset.load(.duration).seconds } catch { throw ImportError.damaged }
         guard duration.isFinite, duration > 1 else { throw ImportError.damaged }
+        // A joined audiobook has only sound in it; a video isn't a book.
+        if ext == "mov", ((try? await asset.loadTracks(withMediaType: .video)) ?? []).isEmpty == false { throw ImportError.unsupported(ext) }
 
         var title = name ?? file.deletingPathExtension().lastPathComponent
         var author = ""
@@ -39,10 +41,11 @@ enum AudioImporter {
             }
         }
 
-        var chapters: [AudioManifest.Chapter] = []
+        var chapters = await AudioJoiner.chapters(in: asset) ?? []
+        let joined = !chapters.isEmpty
         let locales = (try? await asset.load(.availableChapterLocales)) ?? []
         let groups = (try? await asset.loadChapterMetadataGroups(withTitleLocale: locales.first ?? .current, containingItemsWithCommonKeys: [])) ?? []
-        for (i, g) in groups.enumerated() {
+        for (i, g) in groups.enumerated() where !joined {
             var name = "Chapter \(i + 1)"
             if let t = g.items.first(where: { $0.commonKey == .commonKeyTitle }), let v = try? await t.load(.stringValue), !v.isEmpty { name = v }
             chapters.append(.init(title: name, start: g.timeRange.start.seconds))

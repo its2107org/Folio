@@ -52,6 +52,9 @@ struct ReadingState: Codable, Equatable {
     var paceSeconds: Double = 0
     var totalSeconds: Double = 0
     var lastReadAt: Date?
+    /// Which device set this place, and what kind it is ("iPhone"), so another one can offer to go there.
+    var savedBy: String?
+    var savedOn: String?
 }
 
 /// Reading pace, learned per book and overall.

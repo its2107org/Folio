@@ -31,7 +31,7 @@ struct ReaderScreen: View {
                 chrome(theme)
                     .transition(.opacity)
             }
-            if model.offerCatchUp, !model.chromeVisible, model.backLocation == nil {
+            if model.offerCatchUp, !model.chromeVisible, model.backLocation == nil, model.otherPlace == nil {
                 footerPill(theme, close: { model.offerCatchUp = false }) {
                         model.offerCatchUp = false
                         model.askContext = AskContext(term: "", mode: .recap)
@@ -40,7 +40,13 @@ struct ReaderScreen: View {
                     Label("Catch up on the story so far", systemImage: "sparkles")
                 }
             }
-            if let back = model.backLocation, !model.chromeVisible {
+            if let other = model.otherPlace, !model.chromeVisible {
+                footerPill(theme, close: { model.otherPlace = nil }) {
+                    model.goToOtherPlace()
+                } label: {
+                    Label("Go to your place on the \(other.device)", systemImage: "arrow.right.circle")
+                }
+            } else if let back = model.backLocation, !model.chromeVisible {
                 footerPill(theme, close: { model.backLocation = nil }) {
                     model.controller?.goBack()
                 } label: {
@@ -52,6 +58,7 @@ struct ReaderScreen: View {
         .animation(.easeOut(duration: 0.2), value: model.chromeVisible)
         .animation(.easeOut(duration: 0.3), value: model.offerCatchUp)
         .animation(.easeOut(duration: 0.2), value: model.backLocation)
+        .animation(.easeOut(duration: 0.2), value: model.otherPlace)
         .statusBarHidden(!model.chromeVisible)
         .persistentSystemOverlays(.hidden)
         .toolbar(.hidden, for: .navigationBar)
