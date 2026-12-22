@@ -126,6 +126,8 @@ final class AssistantNotes {
     }
     private var cache: [String: File] = [:]
     private var lastChapter: [String: Int] = [:]
+    /// Chapters whose notes couldn't be finished: not tried again in the background until the app restarts.
+    private var unfinished: Set<String> = []
     private var background: Task<Void, Never>?
 
     func note(_ bookID: String, _ chapter: Int) -> String? { load(bookID).chapters[String(chapter)] }
@@ -160,7 +162,7 @@ final class AssistantNotes {
     /// Notes end with a full stop or similar ("—" marks a page with nothing to note).
     nonisolated static func looksFinished(_ note: String) -> Bool {
         guard let last = note.trimmingCharacters(in: .whitespacesAndNewlines).last else { return false }
-        return ".!?…—\"'”’)*".contains(last)
+        return ".!?…—\"'”’)*»>]_。！？」』）】".contains(last)
     }
 
     private func load(_ id: String) -> File {
@@ -198,7 +200,7 @@ final class AssistantNotes {
               let engine = try? AssistantEngine.current(), engine == .claude,
               let record = Library.shared.book(bookID), let pub = Library.shared.publication(bookID) else { return }
         let order = pub.spine.indices.filter { pub.spine[$0].linear }
-        let finished = order.filter { $0 < chapter && note(bookID, $0) == nil }.suffix(40)
+        let finished = order.filter { $0 < chapter && note(bookID, $0) == nil && !unfinished.contains("\(bookID)#\($0)") }.suffix(40)
         guard !finished.isEmpty, background == nil else { return }
         backgroundID += 1
         let id = backgroundID
@@ -226,13 +228,17 @@ final class AssistantNotes {
                 if background, !AssistantSettings.prepareNotes || (try? AssistantEngine.current()) != .claude { return }
                 let batch = Array(missing[index..<min(missing.count, index + 5)])
                 index += batch.count
-                try await withThrowingTaskGroup(of: (Int, String).self) { group in
+                try await withThrowingTaskGroup(of: (Int, String?).self) { group in
                     for c in batch {
                         let text = Store.chapterText(bookID, c)
-                        group.addTask { (c, try await Self.summarise(text: text, book: book, engine: .claude)) }
+                        group.addTask {
+                            // One chapter that can't be finished is skipped, not allowed to stop all the others.
+                            do { return (c, try await Self.summarise(text: text, book: book, engine: .claude)) }
+                            catch AssistantError.unfinished { return (c, nil) }
+                        }
                     }
                     for try await (c, summary) in group {
-                        self.store(bookID, c, summary)
+                        if let summary { self.store(bookID, c, summary) } else { self.unfinished.insert("\(bookID)#\(c)") }
                         done += 1
                         progress(done, missing.count)
                     }
@@ -527,8 +533,13 @@ final class AskSession {
     private func notesText(_ point: ReadingPoint, maxCharacters: Int) -> String {
         var parts: [String] = []
         for c in point.earlierChapters {
-            guard let n = AssistantNotes.shared.note(point.bookID, c), n != "—" else { continue }
             let title = point.publication.chapterTitle(for: c) ?? "Section"
+            guard let n = AssistantNotes.shared.note(point.bookID, c) else {
+                // Better to say so than to leave a gap that looks like nothing happened.
+                parts.append("[\(title)] (No notes could be made on this section. If it matters to the answer, say it isn't covered.)")
+                continue
+            }
+            guard n != "—" else { continue }
             parts.append("[\(title)] \(n)")
         }
         var joined = parts.joined(separator: "\n\n")

@@ -86,7 +86,10 @@ enum Claude {
     /// One complete answer. An empty one, or one cut off at `maxTokens`, is an error, never returned as if finished.
     static func complete(model: String, system: String, prompt: String, maxTokens: Int = 1200, effort: String = "low") async throws -> String {
         guard let key = KeyStore.claudeKey else { throw AssistantError.noKey }
-        let req = try request(body(model: model, system: system, prompt: prompt, maxTokens: maxTokens, effort: effort), key: key, stream: false)
+        var req = try request(body(model: model, system: system, prompt: prompt, maxTokens: maxTokens, effort: effort), key: key, stream: false)
+        // Nothing comes back until the whole answer is written, so the 30-second "no news" limit is too short
+        // for a long one (such as the roomier second try at chapter notes).
+        req.timeoutInterval = max(30, Double(maxTokens) / 50)
         for attempt in 0..<3 {
             let (data, response): (Data, URLResponse)
             do { (data, response) = try await session.data(for: req) } catch { try mapNetwork(error, attempt: attempt); continue }
