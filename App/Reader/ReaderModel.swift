@@ -68,6 +68,8 @@ final class ReaderModel {
     /// Folio itself is moving to another device's place: that isn't reading here.
     /// (For a few seconds at most, in case the page there turns out to be the one already showing.)
     @ObservationIgnored private var followingUntil = Date.distantPast
+    /// When the text was last laid out again: two changes in quick succession settle twice, and neither is a page turn.
+    @ObservationIgnored private var relaidAt = Date.distantPast
     /// A place from another device that arrived before the first page was on screen.
     @ObservationIgnored private var earlyArrival: (state: ReadingState, isNewer: Bool)?
     /// The place this stretch of reading started from. Reading on another device after it was missed here.
@@ -154,7 +156,7 @@ final class ReaderModel {
         // Only a real move is saved as reading. Opening a book, or laying it out again, would otherwise stamp an old
         // place as the newest and overwrite where you got to on another device.
         let moved = previous.map { $0.chapter != c || $0.screen != s } ?? false
-        let turned = moved && shownLayout == layoutKey && Date() > followingUntil
+        let turned = moved && shownLayout == layoutKey && Date() > followingUntil && Date().timeIntervalSince(relaidAt) > 1
         shownLayout = layoutKey
         if moved { followingUntil = .distantPast }
         chapter = c
@@ -176,6 +178,7 @@ final class ReaderModel {
         let locator = Locator(chapter: c, progression: progression, anchor: anchor)
         let overall = progress
         shown = locator
+        if let other = otherPlace, !isFar(other.locator, from: locator) { otherPlace = nil }
         // Saving to the library makes the whole library redraw, so it waits until page turning pauses:
         // a page turn never has to wait for it.
         if turned {
@@ -232,10 +235,11 @@ final class ReaderModel {
             if isNewer || earlyArrival == nil { earlyArrival = (theirs, isNewer) }
             return
         }
+        // Known about from now on, even when it's the page already showing, so it's never offered later on.
+        if isNewer { startedFrom = max(startedFrom, theirs.updatedAt) }
         guard isFar(theirs.locator, from: shown) else { return }
         if isNewer {
             // Read there after the last page turned here: go there, with a way back.
-            startedFrom = max(startedFrom, theirs.updatedAt)
             follow(theirs.locator)
         } else if let by = theirs.savedBy, by != SyncEngine.deviceID, theirs.updatedAt > startedFrom {
             // A page was turned here before that place arrived. Don't pull the book away mid-page: offer it.
@@ -279,6 +283,7 @@ final class ReaderModel {
 
     func layoutChanged(key: String) {
         if key != layoutKey {
+            if !layoutKey.isEmpty { relaidAt = Date() }
             layoutKey = key
             exactPages = Paginator.cached(bookID: bookID, key: key) ?? [:]
             paginationDone = exactPages.count >= readingOrder.count
