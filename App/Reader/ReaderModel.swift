@@ -236,8 +236,9 @@ final class ReaderModel {
             return
         }
         // Known about from now on, even when it's the page already showing, so it's never offered later on.
-        if isNewer { startedFrom = max(startedFrom, theirs.updatedAt) }
-        guard isFar(theirs.locator, from: shown) else { return }
+        let far = isFar(theirs.locator, from: shown)
+        if isNewer || (!far && theirs.savedBy != SyncEngine.deviceID) { startedFrom = max(startedFrom, theirs.updatedAt) }
+        guard far else { return }
         if isNewer {
             // Read there after the last page turned here: go there, with a way back.
             follow(theirs.locator)
