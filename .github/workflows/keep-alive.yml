@@ -45,12 +45,12 @@ jobs:
         run: |
           title="The monthly rebuild isn't working"
           last=$(gh api "repos/$GH_REPO/actions/workflows/build.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].created_at // empty')
-          open=$(gh api "repos/$GH_REPO/issues?state=open&per_page=100" --jq "[.[] | select(.title == \"$title\" and .user.login == \"github-actions[bot]\")][0].number // empty") || open=""
+          open=$(gh api "repos/$GH_REPO/issues?state=open&per_page=100" --jq "[.[] | select(.title == \"$title\" and .user.login == \"github-actions[bot]\")][0].number // empty") || open=unknown
           age=999
           if [ -n "$last" ]; then age=$(( ($(date +%s) - $(date -d "$last" +%s)) / 86400 )); fi
           echo "Last good build: ${last:-none} ($age days ago)"
           if [ "$age" -le 20 ]; then
-            if [ -n "$open" ]; then gh issue close "$open" --comment "Fixed: a new build was sent on ${last%T*}."; fi
+            if [ -n "$open" ] && [ "$open" != unknown ]; then gh issue close "$open" --comment "Fixed: a new build was sent on ${last%T*}."; fi
             exit 0
           fi
           # If even starting it is refused, that's worth hearing about straight away.
@@ -66,4 +66,5 @@ jobs:
             fi
             gh issue create --title "$title" --body "@its2107 $news The monthly rebuild has been failing. Ask Claude to look at it."
           fi
-          [ "$started" = yes ]
+          # Couldn't tell whether a warning is already open: none was added, so show this run as failed.
+          [ "$started" = yes ] && [ "$open" != unknown ]
